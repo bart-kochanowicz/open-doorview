@@ -361,7 +361,7 @@ cd /tmp/doorview-upload && sh install.sh .       # prints EARLY_SNAPSHOT_INSTALL
 
 ## Step 21 (optional). Stage 16: SSH without a UART cable
 
-Do this before the camera goes onto the door. Stage 16 (`stage16-ssh-on-demand`) replaces `/etc/init.d/rcS` and adds `/etc/doorview/ssh-on-demand.sh`: after a wake-up **from the network** (stage 14, for example Start in Home Assistant's live view) the camera runs its SSH server, with public keys only. A PIR or button wake-up does not start it. An open session keeps the camera awake; a few seconds after the last one ends it may sleep again, and idle sessions are closed after 15 minutes. Needs stage 15. `configure.sh` writes your key and a host key to `/etc/dropbear/`; `rollback.sh` puts the old boot script back and leaves those two files, which nothing uses then. Your firewall must let your computer reach the camera's port 22; keep port 80 closed. **Observed on the unit (2026-12-19):** the server starts after a wake-up by the relay ([details](log.md#ssh-after-a-wake-up-from-the-network-2026-12-19)).
+Do this before the camera goes onto the door. Stage 16 (`stage16-ssh-on-demand`) replaces `/etc/init.d/rcS` and adds `/etc/doorview/ssh-on-demand.sh`: after a wake-up **from the network** (stage 14, for example Start in Home Assistant's live view) the camera runs its SSH server, with public keys only. A PIR or button wake-up does not start it. An open session keeps the camera awake; a few seconds after the last one ends it may sleep again, and idle sessions are closed after 15 minutes. Needs stage 15. `configure.sh` writes your key and a host key to `/etc/dropbear/`; `rollback.sh` puts the old boot script back and leaves those two files, which nothing uses then. Your firewall must let your computer reach the camera's port 22; keep port 80 closed. **Observed on the unit (2026-12-19):** login, refusals and a file transfer from another network work ([details](log.md#ssh-after-a-wake-up-from-the-network-2026-12-19)).
 
 ```sh
 tools/package.sh stage16-ssh-on-demand
@@ -373,7 +373,13 @@ cd /tmp/doorview-upload && sh install.sh .       # prints SSH_ON_DEMAND_INSTALLE
 sh configure.sh key.pub                          # prints the host key's fingerprint and SSH_CONFIGURED
 ```
 
-Wake the camera from Home Assistant, then within about a minute run `ssh -i ~/.ssh/<your key> root@<address>` and compare the fingerprint. This does not help if the camera no longer boots: that still needs the UART or the SPI programmer.
+Wake the camera from Home Assistant, then within about a minute open one connection and keep it (the camera may sleep within seconds of the last session, so separate `ssh` commands can find it gone):
+
+```sh
+ssh -i ~/.ssh/<your key> -o ControlMaster=auto -o ControlPath=~/.ssh/doorview-%C -o ControlPersist=5m root@<address>
+```
+
+Compare the fingerprint the first time. More commands and file transfers (`ssh ... 'cat > /tmp/file' < file`) with the same options share that connection. It takes a few tries until about 17 s after the wake-up (observed). This does not help if the camera no longer boots: that still needs the UART or the SPI programmer.
 
 ## Verification checklist
 
