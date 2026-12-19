@@ -348,6 +348,17 @@ printf 'wake_server=<server>:7967\nwake_pattern=<12 hex digits>\n' >> /etc/doorv
 
 The new driver is loaded at the next start, so the first sleep after the install has no keep-alive; wake the camera once (a button) and it arms itself from then on.
 
+## Step 20 (optional). Stage 15: the early picture and the dark screen
+
+Stage 15 (`stage15-early-snapshot`) takes the PIR picture before Majestic starts and publishes it to the usual snapshot topic, and it keeps the LCD off until the button is pressed. It replaces `/etc/init.d/rcS` and `/etc/doorview/doorview-mqtt` and adds `first-snap`, `early-snap.sh` and `lcd-off-at-boot.sh` to `/etc/doorview/`. It needs stage 14, 120 KB free on the overlay and no configuration (the pictures need `motion=1` and `snapshot=1` as before). The old files are kept in `/etc/doorview/before-snapshot/`; `sh rollback.sh` in the package restores them. **Observed on the unit (2026-12-19):** one cold PIR wake-up, picture in Home Assistant 8.9 s after the U-Boot banner, dark and blurred at night ([details](log.md#the-early-picture-over-mqtt-2026-12-19)).
+
+```sh
+tools/package.sh stage15-early-snapshot
+python3 tools/upload-archive.py build/packages/stage15-early-snapshot.tar.gz "$DOORVIEW_PW"
+# on the camera:
+cd /tmp/doorview-upload && sh install.sh .       # prints EARLY_SNAPSHOT_INSTALLED
+```
+
 ## Verification checklist
 
 - [ ] Console shows `U-Boot 2022.10` and `Linux version 4.9.37`.

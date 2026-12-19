@@ -13,6 +13,11 @@
 
 int app_main(const char *config_path);
 
+int sys_unlink(const char *path)
+{
+    return unlink(path);
+}
+
 int sys_open_read(const char *path, int nonblock)
 {
     int fd = open(path, O_RDONLY | (nonblock ? O_NONBLOCK : 0));

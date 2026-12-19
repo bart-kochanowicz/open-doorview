@@ -5,7 +5,8 @@
  * the kernel log) and the exposure state of the ISP. It answers one question: how soon after its start can a
  * program without Majestic's other work hand over a usable picture?
  *
- * NOT RUN ON A CAMERA YET. Run it from RAM (/tmp) with Majestic stopped; it writes nothing to flash.
+ * Stage 15 runs it at a PIR wake-up, before Majestic starts. By hand, run it from RAM (/tmp) with Majestic stopped; it
+ * writes nothing to flash.
  *
  * Usage: first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file]
  *   -e reads "exptime again dgain ispdgain exposure lines500ms iso" (one line, as printed after "state:" by an
@@ -40,7 +41,6 @@
 #define VI_PIPE_ID 0
 #define VI_CHANNEL 0
 #define VPSS_GROUP 0
-#define VPSS_CHANNEL 0
 #define VENC_CHANNEL 0
 #define MAX_PICTURES 30
 #define MAX_PACKS 8
@@ -58,6 +58,7 @@ extern void *memcpy(void *, const void *, size_t);
 extern long syscall(long number, ...);
 
 #define RTLD_LAZY 1
+#define RTLD_NOLOAD 4
 #define RTLD_GLOBAL 256
 #define O_RDONLY 0
 #define O_RDWR 2
@@ -92,8 +93,8 @@ static unsigned long boot_ms(void)
 
 static unsigned long started_ms;
 
-/* Output through write(2) only: once the vendor system is initialised, musl's stdio crashes (a NULL dereference in
- * vfprintf, observed on the unit; vo-live-30 avoids stdio too). */
+/* Output through write(2) only, as vo-live-30 does: the build has no musl headers, and the program's output should
+ * not depend on the stdio state the vendor libraries leave behind. */
 struct line {
     char text[320];
     unsigned int length;
@@ -240,6 +241,8 @@ static void step(const char *name, long result)
     X(GK_S32, GK_API_VPSS_SetChnAttr, (VPSS_GRP, VPSS_CHN, const VPSS_CHN_ATTR_S *))                                   \
     X(GK_S32, GK_API_VPSS_EnableChn, (VPSS_GRP, VPSS_CHN))                                                             \
     X(GK_S32, GK_API_VPSS_DisableChn, (VPSS_GRP, VPSS_CHN))                                                            \
+    X(GK_S32, GK_API_VENC_GetModParam, (VENC_PARAM_MOD_S *))                                                           \
+    X(GK_S32, GK_API_VENC_SetModParam, (const VENC_PARAM_MOD_S *))                                                     \
     X(GK_S32, GK_API_VENC_CreateChn, (VENC_CHN, const VENC_CHN_ATTR_S *))                                              \
     X(GK_S32, GK_API_VENC_DestroyChn, (VENC_CHN))                                                                      \
     X(GK_S32, GK_API_VENC_GetJpegParam, (VENC_CHN, VENC_JPEG_PARAM_S *))                                               \
@@ -258,13 +261,41 @@ VENDOR_FUNCTIONS(DECLARE)
  * Majestic links them: they need each other in a cycle (libgk_isp and dehaze/drc/ldci) and through data
  * relocations, which musl resolves only when every library is loaded at once. Three uClibc symbols they use
  * (__ctype_b, __fgetc_unlocked, _stdlib_mb_cur_max) come from the compatibility library of stage 2, so the
- * program runs with LD_LIBRARY_PATH=/etc/doorview-lcd. */
+ * program runs with LD_LIBRARY_PATH=/etc/doorview-lcd. That library is linked after the vendor libraries; see
+ * check_securec. */
 static const char *const libraries[] = { SENSOR_LIBRARY };
 
 static void *last_library;
 
+/* libsecurec and the compatibility library both define these. Their snprintf_s differ: securec's takes a count
+ * before the format, the compatibility library's (C11) does not. The vendor libraries call securec's, and musl
+ * binds the first definition in load order, so the build links the compatibility library last. With it first,
+ * MPI_AENC_VoiceInit (reached from GK_API_SYS_Init) passed its count of 16 as the format and vfprintf faulted at
+ * 0x10 (observed on the unit on 2026-11-23, explained by disassembly on 2026-12-10). Refuse to start if a build
+ * gets the order wrong again. */
+static const char *const securec_functions[] = { "snprintf_s", "memcpy_s", "memmove_s", "memset_s", "strncpy_s" };
+
+static int check_securec(void)
+{
+    void *securec = dlopen("libsecurec.so", RTLD_LAZY | RTLD_NOLOAD);
+    if (!securec) {
+        say(2, "libsecurec.so is not loaded: ", dlerror());
+        return 1;
+    }
+    for (size_t i = 0; i < sizeof(securec_functions) / sizeof(securec_functions[0]); ++i) {
+        void *bound = dlsym(NULL, securec_functions[i]);
+        if (!bound || bound != dlsym(securec, securec_functions[i])) {
+            say(2, "not bound to libsecurec.so (link the compatibility library last): ", securec_functions[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int load_vendor(void)
 {
+    if (check_securec())
+        return 1;
     for (size_t i = 0; i < sizeof(libraries) / sizeof(libraries[0]); ++i) {
         if (!(last_library = dlopen(libraries[i], RTLD_LAZY | RTLD_GLOBAL))) {
             say(2, "dlopen failed: ", dlerror());
@@ -291,6 +322,15 @@ static int width = 1280, height = 720, quality = 55, fps = 30, pictures = 5;
 static const char *prefix = "/tmp/first-snap";
 static const char *exposure_file;
 
+/* The noise reduction takes its reference from channel 0 at the sensor's size: with a scaled channel 0 the VPSS took
+ * every frame and delivered none (observed on the unit). A smaller picture therefore comes from channel 1. */
+static VPSS_CHN vpss_channel;
+
+static int scaled(void)
+{
+    return width != SENSOR_WIDTH || height != SENSOR_HEIGHT;
+}
+
 static GK_U32 align_up(GK_U32 value, GK_U32 alignment)
 {
     return (value + alignment - 1) / alignment * alignment;
@@ -307,6 +347,13 @@ static int configure_buffers(void)
     config.astCommPool[1].u64BlkSize =
         align_up(SENSOR_WIDTH, 16) * align_up(SENSOR_HEIGHT, 16) * 3 / 2 + 16 * SENSOR_HEIGHT * 3 / 2;
     config.astCommPool[1].u32BlkCnt = 2;
+    vpss_channel = scaled();
+    if (scaled()) {
+        config.u32MaxPoolCnt = 3;
+        config.astCommPool[2].u64BlkSize =
+            align_up((GK_U32)width, 16) * align_up((GK_U32)height, 16) * 3 / 2 + 16 * (GK_U32)height * 3 / 2;
+        config.astCommPool[2].u32BlkCnt = 2;
+    }
     p_GK_API_SYS_Exit();
     p_GK_API_VB_Exit();
     long result;
@@ -562,10 +609,19 @@ static int configure_vpss(void)
     channel.enCompressMode = COMPRESS_MODE_NONE;
     channel.stFrameRate.s32SrcFrameRate = -1;
     channel.stFrameRate.s32DstFrameRate = -1;
-    if ((result = p_GK_API_VPSS_SetChnAttr(VPSS_GROUP, VPSS_CHANNEL, &channel)) ||
-        (result = p_GK_API_VPSS_EnableChn(VPSS_GROUP, VPSS_CHANNEL))) {
+    if ((result = p_GK_API_VPSS_SetChnAttr(VPSS_GROUP, vpss_channel, &channel)) ||
+        (result = p_GK_API_VPSS_EnableChn(VPSS_GROUP, vpss_channel))) {
         step("vpss channel", result);
         return 1;
+    }
+    if (vpss_channel) {
+        channel.u32Width = SENSOR_WIDTH;
+        channel.u32Height = SENSOR_HEIGHT;
+        if ((result = p_GK_API_VPSS_SetChnAttr(VPSS_GROUP, 0, &channel)) ||
+            (result = p_GK_API_VPSS_EnableChn(VPSS_GROUP, 0))) {
+            step("vpss reference channel", result);
+            return 1;
+        }
     }
     step("vpss", 0);
     return 0;
@@ -573,6 +629,21 @@ static int configure_vpss(void)
 
 static int configure_venc(void)
 {
+    /* The small stream buffer below needs mini-buffer mode even before Majestic has run. */
+    VENC_PARAM_MOD_S module = { .enVencModType = MODTYPE_JPEGE };
+    long result = p_GK_API_VENC_GetModParam(&module);
+    if (result) {
+        step("get jpeg module", result);
+        return 1;
+    }
+    step("initial jpeg mini-buffer mode", module.stJpegeModParam.u32JpegeMiniBufMode);
+    if (!module.stJpegeModParam.u32JpegeMiniBufMode) {
+        module.stJpegeModParam.u32JpegeMiniBufMode = 1;
+        if ((result = p_GK_API_VENC_SetModParam(&module))) {
+            step("set jpeg module", result);
+            return 1;
+        }
+    }
     VENC_CHN_ATTR_S attributes;
     memset(&attributes, 0, sizeof(attributes));
     attributes.stVencAttr.enType = PT_JPEG;
@@ -584,7 +655,6 @@ static int configure_venc(void)
     attributes.stVencAttr.u32PicHeight = (GK_U32)height;
     attributes.stVencAttr.stAttrJpege.enReceiveMode = VENC_PIC_RECEIVE_SINGLE;
     attributes.stGopAttr.enGopMode = VENC_GOPMODE_NORMALP;
-    long result;
     if ((result = p_GK_API_VENC_CreateChn(VENC_CHANNEL, &attributes))) {
         step("jpeg channel", result);
         return 1;
@@ -594,7 +664,7 @@ static int configure_venc(void)
         jpeg.u32Qfactor = (GK_U32)quality;
         p_GK_API_VENC_SetJpegParam(VENC_CHANNEL, &jpeg);
     }
-    MPP_CHN_S source = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = VPSS_CHANNEL };
+    MPP_CHN_S source = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = vpss_channel };
     MPP_CHN_S destination = { .enModId = MOD_ID_VENC, .s32DevId = 0, .s32ChnId = VENC_CHANNEL };
     if ((result = p_GK_API_SYS_Bind(&source, &destination))) {
         step("vpss to jpeg", result);
@@ -722,13 +792,15 @@ static void tear_down(int isp_running, unsigned long isp)
 {
     MPP_CHN_S vi = { .enModId = MOD_ID_VI, .s32DevId = VI_PIPE_ID, .s32ChnId = VI_CHANNEL };
     MPP_CHN_S vpss_in = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = 0 };
-    MPP_CHN_S vpss_out = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = VPSS_CHANNEL };
+    MPP_CHN_S vpss_out = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = vpss_channel };
     MPP_CHN_S venc = { .enModId = MOD_ID_VENC, .s32DevId = 0, .s32ChnId = VENC_CHANNEL };
     p_GK_API_VENC_StopRecvFrame(VENC_CHANNEL);
     p_GK_API_SYS_UnBind(&vpss_out, &venc);
     p_GK_API_VENC_DestroyChn(VENC_CHANNEL);
     p_GK_API_SYS_UnBind(&vi, &vpss_in);
-    p_GK_API_VPSS_DisableChn(VPSS_GROUP, VPSS_CHANNEL);
+    p_GK_API_VPSS_DisableChn(VPSS_GROUP, vpss_channel);
+    if (vpss_channel)
+        p_GK_API_VPSS_DisableChn(VPSS_GROUP, 0);
     p_GK_API_VPSS_StopGrp(VPSS_GROUP);
     p_GK_API_VPSS_DestroyGrp(VPSS_GROUP);
     p_GK_API_ISP_Exit(VI_PIPE_ID);

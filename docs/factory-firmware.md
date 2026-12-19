@@ -131,7 +131,7 @@ When the coprocessor powers the SoC on, the first exchange on the two wake-up GP
 
 ## The factory power cycle (from the factory firmware)
 
-1. **Wake-up.** The coprocessor powers the SoC and sends the reason. The factory U-Boot runs `quickstart` before the RTOS. Together with `HI_PDT_QUICKSTART_InitOsDrv` and the sensor's quick-start flag, this suggests that the sensor and the ISP are prepared before the application starts (assumption). In the factory boot log the SoC asked for the wake-up reason **0.44 s after the coprocessor switched it on** (`poweron soc finished` at 0.794 s, first `FillBootInfo` at 1.236 s of coprocessor time).
+1. **Wake-up.** The coprocessor powers the SoC and sends the reason. The factory U-Boot runs `quickstart` before the RTOS. The RTOS is HiSilicon's LiteOS quick-start design: besides `HI_PDT_QUICKSTART_InitOsDrv` it has `HI_PDT_QUICKSTART_InitMediaDrv`, `SAMPLE_QUICKSTART_InitMedia`, `QuickStart_SetMIPIReg` and `QuickStart_SetISPQuickStart` (in the VI start-up), `gc2053_GetQuickStartFlag` and a snapshot cache (`_cache_snapshot`, `los_get_cached_snapshot`); from the function names of the Ghidra analysis, 2026-12-10. This suggests that the sensor and the ISP are prepared before the application starts, which Linux on this SoC has no counterpart for (assumption). In the factory boot log the SoC asked for the wake-up reason **0.44 s after the coprocessor switched it on** (`poweron soc finished` at 0.794 s, first `FillBootInfo` at 1.236 s of coprocessor time).
 2. **Detection** (`los_wakeup_check_record` at `0x400dd818`). For a PIR wake-up the firmware caches a snapshot, starts `hi_ivp` and polls every 100 ms until the detector has finished:
    - **person:** "PIR HUMAN ONLINE RECORD" (cloud alarm and recording) or "OFFLINE RECORD" (SD card);
    - **no person:** "PIR NO HUMAN, SLEEP" and a standby request at once;
@@ -173,7 +173,7 @@ The application calls the Tuya IPC SDK, which brings its own MQTT client, libuv,
 
 The open questions:
 
-- How long Linux takes from power-on to the first picture (never measured). The factory firmware needs about half a second.
+- How long the factory firmware takes from power-on to the first picture (never measured; the 0.44 s above is the SoC asking for the wake-up reason, not a picture). Linux takes about 10 s from the U-Boot banner to the picture in Home Assistant ([known limits](known-limits.md)).
 - The two early resets that every software reboot showed.
 - Whether the coprocessor behaves the same with our timing.
 
