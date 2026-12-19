@@ -69,7 +69,7 @@ tests/run-all.sh
 | `firmware/stage1-wifi/tests` | installer, rollback and `configure.sh` on temporary trees: refusals, exact restoration after an injected failure, modes, no credentials in output | POSIX shell |
 | `firmware/stage2-lcd/tests` | installer and rollback; the selection logic of `S41doorview-network` (IRQ preferred, polling fallback, heartbeat restore) and `S96doorview-lcd` with stubbed commands | POSIX shell |
 | `firmware/stage3-mqtt/tests` | installer, rollback, `configure.sh` (rejects hostnames, over-long values, symlinks) and `S97doorview-mqtt` with a stub daemon | POSIX shell |
-| `firmware/stage4-sleep/tests` to `firmware/stage15-early-snapshot/tests` | each installer and rollback on fixture trees: the pins of the files it replaces, refusals that change nothing, the automatic exact rollback, modes; the boot scripts of stages 8 to 11 and 15 with stubbed commands | POSIX shell |
+| `firmware/stage4-sleep/tests` to `firmware/stage16-ssh-on-demand/tests` | each installer and rollback on fixture trees: the pins of the files it replaces, refusals that change nothing, the automatic exact rollback, modes; the boot scripts of stages 8 to 11, 15 and 16 with stubbed commands | POSIX shell |
 | `firmware/userland/mqtt/tests` (about 290 checks) | the daemon against a real Mosquitto with authentication and ACLs, a stand-in for Majestic and a fake kernel log, also built with ASan/UBSan: discovery, state, buttons, motion, snapshots, the live view, the sleep, the PIR, the night wait, `wifi_reboot`, the configuration checks | Docker, a C compiler, Python 3 |
 | `tools/tests` | `make-wifi-config.py` and `jffs2-files.py` | Python 3 |
 | `tools/format.sh --check` | the C sources are formatted | Docker |

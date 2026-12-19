@@ -12,7 +12,7 @@ run() {
     fi
 }
 
-# Every stage, in order (stage1-wifi, stage2-lcd, ..., stage15-early-snapshot).
+# Every stage, in order (stage1-wifi, stage2-lcd, ..., stage16-ssh-on-demand).
 for suite in $(cd "$here" && ls -d firmware/stage*/tests/run-tests.sh | sort -V); do
     run "$suite"
 done
