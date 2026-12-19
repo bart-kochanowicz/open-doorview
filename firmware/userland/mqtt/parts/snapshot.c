@@ -34,6 +34,11 @@ static u8 *write_publish_header(u8 *payload, int payload_length, const char *top
     return at;
 }
 
+static int complete_jpeg(const u8 *data, int size)
+{
+    return size >= 4 && data[0] == 0xff && data[1] == 0xd8 && data[size - 2] == 0xff && data[size - 1] == 0xd9;
+}
+
 /* Finds the picture in an HTTP answer: status 200, and a JPEG that starts with SOI and ends with EOI, so a
  * half-read or error page is never published. Returns the offset of the body or -1. */
 static int find_jpeg(const u8 *data, int length, int *body_length)
@@ -47,14 +52,16 @@ static int find_jpeg(const u8 *data, int length, int *body_length)
         return -1;
     offset = (int)(end - text) + 4;
     size = length - offset;
-    if (size < 4 || data[offset] != 0xff || data[offset + 1] != 0xd8 || data[length - 2] != 0xff ||
-        data[length - 1] != 0xd9)
+    if (!complete_jpeg(data + offset, size))
         return -1;
     *body_length = size;
     return offset;
 }
 
-/* Returns 0 when the picture was published or skipped, -1 when the MQTT socket failed. */
+#ifndef EARLY_DIR
+#define EARLY_DIR "/tmp/doorview-early"
+#endif
+static int early_pending;
 static int snapshot_retry_logged;
 
 /* ---- night mode before the picture ---- */
@@ -130,18 +137,85 @@ static int night_ready(u32 now)
     return 0;
 }
 
-/* Returns 0 when done (published or not a usable picture), 1 when Majestic does not answer yet, -1 when MQTT failed. */
-static int take_snapshot(void)
+static int publish_snapshot(u8 *jpeg, int body_length)
 {
     char name[96];
-    u8 *response = snapshot_buffer + SNAPSHOT_HEAD;
-    int length = http_get(cfg.snapshot_path, response, SNAPSHOT_RESPONSE_MAX, SNAPSHOT_IO_MS, 0);
-    int body_length = 0;
-    int offset;
     int packet_length;
     u32 sent_at;
     u8 *start;
 
+    topic(name, sizeof(name), "snapshot");
+    start = write_publish_header(jpeg, body_length, name, 1, &packet_length);
+    sent_at = sys_now_ms();
+    if (send_all(start, packet_length))
+        return -1;
+    activity_seen = 1;
+    {
+        char text[64];
+        struct out o = { text, 0, (int)sizeof(text) - 1, 0 };
+
+        put_text(&o, "snapshot published, ");
+        put_decimal(&o, body_length);
+        put_text(&o, " bytes in ");
+        put_decimal(&o, (int)(sys_now_ms() - sent_at));
+        put_text(&o, " ms");
+        text[o.length] = 0;
+        logmsg(text);
+    }
+    return 0;
+}
+
+/* The boot hook renames the closed file into place. Read one extra byte to reject oversized pictures. */
+static int read_early_jpeg(u8 *data)
+{
+    int fd = sys_open_read(EARLY_DIR "/snapshot.jpg", 1);
+    int length = 0;
+
+    if (fd < 0)
+        return 0;
+    while (length <= SNAPSHOT_MAX) {
+        int n = sys_read(fd, data + length, SNAPSHOT_MAX + 1 - length);
+
+        if (n <= 0) {
+            if (n < 0)
+                length = -1;
+            break;
+        }
+        length += n;
+    }
+    sys_close(fd);
+    return length <= SNAPSHOT_MAX && complete_jpeg(data, length) ? length : -1;
+}
+
+/* 0 when done, 1 to retry, -1 on MQTT failure. Only the PIR wake may bypass Majestic's delay and night check. */
+static int take_snapshot(u32 now)
+{
+    u32 elapsed = now - (snapshot_deadline_ms - SNAPSHOT_PENDING_MS);
+    u8 *response = snapshot_buffer + SNAPSHOT_HEAD;
+    int length;
+    int body_length = 0;
+    int offset;
+
+    if (early_pending) {
+        length = read_early_jpeg(response);
+        if (length > 0) {
+            logmsg("snapshot: early PIR JPEG");
+            if (publish_snapshot(response, length))
+                return -1;
+            sys_unlink(EARLY_DIR "/snapshot.jpg");
+            early_pending = 0;
+            return 0;
+        }
+        if (!length && elapsed < 3000u)
+            return 1;
+        early_pending = 0;
+        logmsg("snapshot: early capture unavailable, using Majestic");
+    }
+    if (elapsed < (u32)cfg.snapshot_delay_ms)
+        return 1;
+    if (!night_ready(now))
+        return 1;
+    length = http_get(cfg.snapshot_path, response, SNAPSHOT_RESPONSE_MAX, SNAPSHOT_IO_MS, 0);
     if (length < 0) {
         /* Majestic may still be starting after a wake-up: the caller tries again until the picture is due no more. */
         if (!snapshot_retry_logged) {
@@ -160,23 +234,5 @@ static int take_snapshot(void)
         logmsg("snapshot: not a complete JPEG");
         return 0;
     }
-    topic(name, sizeof(name), "snapshot");
-    start = write_publish_header(response + offset, body_length, name, 1, &packet_length);
-    sent_at = sys_now_ms();
-    if (send_all(start, packet_length))
-        return -1;
-    activity_seen = 1;
-    {
-        char text[64];
-        struct out o = { text, 0, (int)sizeof(text) - 1, 0 };
-
-        put_text(&o, "snapshot published, ");
-        put_decimal(&o, body_length);
-        put_text(&o, " bytes in ");
-        put_decimal(&o, (int)(sys_now_ms() - sent_at));
-        put_text(&o, " ms");
-        text[o.length] = 0;
-        logmsg(text);
-    }
-    return 0;
+    return publish_snapshot(response + offset, body_length);
 }

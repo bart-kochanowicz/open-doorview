@@ -106,7 +106,7 @@ echo '== the files =='
 
 check 'the old daemon is the file the installer pins' test "$(digest "$old_daemon")" = f376c655eebf9ab7c2fd8ef76d4bbbba298b03b5528134397f9a72335cef2b79
 check 'the old driver is the file the installer pins' test "$(digest "$old_driver")" = fbdc6b89903c433641b5b87e89af38a13a3b540264eb07a5bf25d29f1c2565e0
-check 'the new daemon is the build recorded in EXPECTED-BUILDS.txt' grep -q "^$(digest "$here/payload/etc/doorview/doorview-mqtt")  doorview-mqtt " "$here/../EXPECTED-BUILDS.txt"
+check 'the new daemon is the build recorded in EXPECTED-BUILDS.txt' grep -q "^$(digest "$here/payload/etc/doorview/doorview-mqtt")  doorview-mqtt-stage14 " "$here/../EXPECTED-BUILDS.txt"
 check 'the new driver is the build recorded in EXPECTED-BUILDS.txt' grep -q "^$(digest "$here/payload/etc/doorview/syslink_net_irq.ko")  syslink_net_irq.ko " "$here/../EXPECTED-BUILDS.txt"
 
 echo '== install.sh =='

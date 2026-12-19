@@ -185,7 +185,7 @@ static void poll_motion(u32 now)
         dirty_motion = 1;
     if (motion_state == 1)
         activity_seen = 1;
-    if (cfg.snapshot && previous == 0 && motion_state == 1) {
+    if (cfg.snapshot && previous == 0 && motion_state == 1 && !snapshot_pending) {
         u32 edge = sys_now_ms();
 
         snapshot_pending = 1;

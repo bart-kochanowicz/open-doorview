@@ -272,7 +272,7 @@ check_not 'the camera user cannot publish elsewhere (ACL)' grep -qF 'other/topic
 echo '== a broker that drops the connection right after CONNACK =='
 # The broker accepts, answers CONNECT with CONNACK, and closes. The daemon's first publishes then hit a closed
 # socket. It must neither be killed by SIGPIPE nor parse its reset receive buffer (an ASan/UBSan build catches that).
-cc -fsanitize=address,undefined -fno-sanitize-recover=undefined -g -O1 -o "$work/doorview-mqtt-asan" "$here/doorview-mqtt.c" "$here/sys-host.c"
+cc -DEARLY_DIR=\""$work/early"\" -fsanitize=address,undefined -fno-sanitize-recover=undefined -g -O1 -o "$work/doorview-mqtt-asan" "$here/doorview-mqtt.c" "$here/sys-host.c"
 cat > "$work/dropping-broker.py" << 'PYEOF'
 import socket, sys
 server = socket.socket()
@@ -1082,6 +1082,56 @@ check 'it sleeps after the idle time' wait_sleep 25
 check 'the writes are: sensitivity, PIR on (start), then timer off, sensitivity, PIR on (sleep)' test "$(cat "$work/mcu")" = "$(printf '790005\n780100\n7b00000000\n790005\n780100')"
 kill_daemon
 
+echo '-- one early JPEG per PIR boot, including when MQTT connects first'
+mkdir -m 700 "$work/early"
+: > "$work/early/pending"
+: > "$work/mj/reqs"
+printf '\377\330early\377\331' > "$work/early/writing"
+PIR_REASON=pir start_pir_daemon 'snapshot_delay_ms=5000\nnight_wait_ms=4000'
+check 'motion is published before the early frame is ready' wait_for "$sleep_log" '/motion|ON' 6
+check 'nothing was read from the temporary file' test "$(snap_count)" = 0
+mv "$work/early/writing" "$work/early/snapshot.jpg"
+check 'the early JPEG bypasses the Majestic delay' wait_snap 1 3
+check 'the subscriber receives the exact early bytes' test "$(last_snap_hex)" = ffd86561726c79ffd9
+check 'no HTTP requests for the early frame' test ! -s "$work/mj/reqs"
+check 'the early JPEG is consumed' test ! -e "$work/early/snapshot.jpg"
+check 'one boot claim only' test ! -e "$work/early/pending"
+check 'the first edge ends' wait_for "$sleep_log" '/motion|OFF' 5
+sleep_s 2.2
+pir_line 01
+check 'the next alarm uses Majestic' wait_snap 2 9
+check 'the next frame is fresh' test "$(last_snap_hex)" = "$(cat "$work/mj/img.hex")"
+check 'exactly two JPEGs for two events' test "$(snap_count)" = 2
+kill_daemon
+
+echo '-- early frame ready before MQTT, wrong wake reason, and fallback'
+printf '\377\330ready\377\331' > "$work/early/snapshot.jpg"
+: > "$work/early/pending"
+PIR_REASON=poweron start_pir_daemon 'snapshot_delay_ms=0'
+check 'poweron starts normal PIR setup' wait_for "$work/daemon-pir.log" 'PIR is on' 6
+pir_line 01
+check 'an awake PIR edge gets a picture' wait_snap 1 6
+check 'an awake PIR edge ignores the boot file' test "$(last_snap_hex)" = "$(cat "$work/mj/img.hex")"
+kill_daemon
+PIR_REASON=pir start_pir_daemon 'snapshot_delay_ms=0'
+check 'the ready JPEG is published' wait_snap 1 5
+check 'the ready JPEG is unchanged' test "$(last_snap_hex)" = ffd87265616479ffd9
+kill_daemon
+for invalid in truncated oversized missing unclaimed; do
+    rm -f "$work/early/snapshot.jpg"
+    : > "$work/early/pending"
+    case "$invalid" in
+        truncated) printf '\377\330partial' > "$work/early/snapshot.jpg" ;;
+        oversized) python3 -c 'import sys; sys.stdout.buffer.write(b"\xff\xd8"+b"x"*327677+b"\xff\xd9")' > "$work/early/snapshot.jpg" ;;
+        unclaimed) rm "$work/early/pending"; printf '\377\330old\377\331' > "$work/early/snapshot.jpg" ;;
+    esac
+    PIR_REASON=pir start_pir_daemon 'snapshot_delay_ms=0\nmotion_hold=6'
+    check "$invalid early JPEG falls back" wait_snap 1 7
+    check "$invalid file is never published" test "$(last_snap_hex)" = "$(cat "$work/mj/img.hex")"
+    check_not "no sanitizer errors for $invalid" grep -qE 'AddressSanitizer|runtime error' "$work/daemon-pir.log"
+    kill_daemon
+done
+rm -f "$work/early/snapshot.jpg"
 echo '-- a PIR wake-up: the picture first, then the PIR setup, even while Majestic is still starting'
 # Earlier sections may have started more than one stand-in; none may answer now.
 pkill -f "$work/fake-majestic.py" 2> /dev/null

@@ -8,6 +8,7 @@
 #define NR_write 4
 #define NR_open 5
 #define NR_close 6
+#define NR_unlink 10
 #define NR_poll 168
 #define NR_rt_sigaction 174
 #define NR_clock_gettime 263
@@ -51,6 +52,11 @@ void *memset(void *destination, int value, unsigned long length)
 int sys_open_read(const char *path, int nonblock)
 {
     return (int)call(NR_open, (long)path, O_RDONLY | O_CLOEXEC | (nonblock ? O_NONBLOCK : 0), 0);
+}
+
+int sys_unlink(const char *path)
+{
+    return (int)call(NR_unlink, (long)path, 0, 0);
 }
 
 int sys_open_write(const char *path)

@@ -3,7 +3,8 @@
  *   doorview_power: command=a2 ... payload=SS UU CC CC   MCU PowerInfo: status, usb, capacity
  *   doorview_control: command=a5 length=8                button
  * With motion=1 it also polls Majestic's motion counter on the loopback interface (see fetch_motion_total), and with
- * snapshot=1 it publishes a JPEG from Majestic when motion starts, so Home Assistant never has to reach the camera.
+ * snapshot=1 it publishes a JPEG when motion starts (the early frame of a PIR wake-up, see stage 15, or one from
+ * Majestic), so Home Assistant never has to reach the camera.
  * With live=1 it subscribes to doorview/<node>/live/set and, on ON, publishes small pictures to doorview/<node>/live for
  * live_seconds (a slide show on demand); OFF or the time running out ends it.
  * With pir_motion=1 the PIR (switched on by the daemon; pir_sensitivity=1..5, the factory app uses 1, 3 and 5) is the motion source while the camera is awake
@@ -42,6 +43,7 @@
 #define SNAPSHOT_IO_MS 5000u
 #define SNAPSHOT_PENDING_MS 10000u
 #define SNAPSHOT_RETRY_MS 200u /* while Majestic is still starting */
+#define EARLY_RETRY_MS 40u /* while the boot hook still takes the early picture: only a look for a file */
 
 struct config {
     u32 address;
@@ -137,6 +139,7 @@ int app_main(const char *config_path)
         daemon_started_ms = now;
         next_attempt_ms = now;
         last_activity_ms = now;
+        sleep_retry_ms = now; /* A zero deadline looks future-dated after 2^31 ms of uptime. */
     }
     read_wake_reason();
     logmsg("started");
@@ -181,12 +184,12 @@ int app_main(const char *config_path)
             if (link != LINK_UP)
                 break;
             last_up_ms = now;
+            if (wake_pir_pending || pir_alarm_pending)
+                report_pir_motion(now);
             if (publish_states(0) || send_events()) {
                 link_fail("publish failed");
                 break;
             }
-            if (wake_pir_pending || pir_alarm_pending)
-                report_pir_motion(now);
             if (wake_live_pending) {
                 wake_live_pending = 0;
                 live_start(now);
@@ -201,21 +204,20 @@ int app_main(const char *config_path)
                 snapshot_pending = 0;
                 if (expired || cooling) {
                     night_waiting = 0;
-                } else if (!night_ready(now)) {
-                    snapshot_pending = 1;
-                    snapshot_due_ms = sys_now_ms() + SNAPSHOT_RETRY_MS;
+                    early_pending = 0;
                 } else {
-                    int result = take_snapshot();
+                    int result = take_snapshot(now);
 
                     if (result != 1)
                         night_waiting = 0;
                     if (result < 0) {
+                        snapshot_pending = early_pending;
                         link_fail("publish failed");
                         break;
                     }
                     if (result == 1) {
                         snapshot_pending = 1;
-                        snapshot_due_ms = sys_now_ms() + SNAPSHOT_RETRY_MS;
+                        snapshot_due_ms = sys_now_ms() + (early_pending ? EARLY_RETRY_MS : SNAPSHOT_RETRY_MS);
                     } else {
                         last_snapshot_ms = now;
                         have_snapshot = 1;

@@ -70,18 +70,20 @@ static void report_pir_motion(u32 now)
 {
     int edge = motion_state != 1;
 
-    wake_pir_pending = 0;
     pir_alarm_pending = 0;
     motion_state = 1;
     motion_until_ms = now + (u32)cfg.motion_hold * 1000u;
     if (edge) {
         dirty_motion = 1;
-        if (cfg.snapshot) {
+        if (cfg.snapshot && !snapshot_pending) {
+            /* Claim the boot hook's marker once, even if the daemon is restarted during this boot. */
+            early_pending = wake_pir_pending && !sys_unlink(EARLY_DIR "/pending");
             snapshot_pending = 1;
-            snapshot_due_ms = now + (u32)cfg.snapshot_delay_ms;
+            snapshot_due_ms = early_pending ? now : now + (u32)cfg.snapshot_delay_ms;
             snapshot_deadline_ms = now + SNAPSHOT_PENDING_MS;
         }
     }
+    wake_pir_pending = 0;
     last_activity_ms = now;
 }
 
