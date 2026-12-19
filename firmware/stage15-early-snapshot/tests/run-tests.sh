@@ -71,45 +71,45 @@ mkdir "$work/gpio8"
 echo out > "$work/gpio8/direction"
 echo 0 > "$work/gpio8/value"
 printf '#!/bin/sh\necho 0x00001000\n' > "$work/bin/devmem"
-printf '#!/bin/sh\nsleep 0.02\n' > "$work/bin/usleep"
 printf '#!/bin/sh\nshift; exec "$@"\n' > "$work/bin/timeout"
+# The stub takes the two paths it needs from the command line, as first-snap does, and lights the LEDs.
 cat > "$work/bin/first-snap" <<'STUB'
 #!/bin/sh
-echo '  ae: luma 128,'
-echo "  ae: luma $LIGHT,"
-echo "  ae: luma $LIGHT,"
-printf 'first' > frame-1.jpg
-printf 'settled' > frame-10.jpg
-sleep 0.4
-cat ../gpio8/value > pin
-exit "$STATUS"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -a) ir=$2 ;;
+        -o) prefix=$2 ;;
+        -e) [ "$(wc -w < "$2")" -eq 7 ] || exit 3 ;;
+    esac
+    shift 2
+done
+cat "$ir" > pin-before
+echo 1 > "$ir"
+echo rejected > "$prefix-1.jpg"
+[ "$STATUS" = 0 ] || exit "$STATUS"
+echo kept > "$prefix.jpg"
 STUB
 chmod +x "$work/bin/"*
-sed -e "s|/tmp/doorview-early|$work/early|g; s|/sys/class/gpio|$work|g; s|/etc/doorview/first-snap|$work/bin/first-snap|g; s|/proc/uptime|/dev/null|g" "$stage/early-snap.sh" > "$work/early.sh"
-for scenario in dim normal bright failed; do
-    mkdir "$work/early"
-    case "$scenario" in
-        dim) light=12; pin=1; frame=settled ;;
-        normal) light=45; pin=0; frame=first ;;
-        bright) light=120; pin=0; frame=settled ;;
-        failed) light=12; pin=1; frame=none ;;
-    esac
-    status=0
-    [ "$scenario" != failed ] || status=1
-    rc=0
-    PATH="$work/bin:$PATH" LIGHT=$light STATUS=$status sh "$work/early.sh" >/dev/null || rc=$?
-    [ "$rc" = "$status" ]
-    [ "$(cat "$work/early/pin")" = "$pin" ]
-    [ "$(cat "$work/gpio8/value")" = 0 ]
-    if [ "$scenario" = failed ]; then
-        [ ! -e "$work/early/snapshot.jpg" ]
-    else
-        [ "$(cat "$work/early/snapshot.jpg")" = "$frame" ]
-    fi
-    [ ! -e "$work/early/frame-1.jpg" ] && [ ! -e "$work/early/frame-10.jpg" ] || exit 1
-    rm -rf "$work/early"
+sed -e "s|/tmp/doorview-early|$work/early|g; s|/sys/class/gpio|$work|g; s|/etc/doorview/first-snap|$work/bin/first-snap|g" "$stage/early-snap.sh" > "$work/early.sh"
+for status in 0 1; do
+    for level in 0 1; do
+        mkdir "$work/early"
+        echo "$level" > "$work/gpio8/value"
+        rc=0
+        PATH="$work/bin:$PATH" STATUS=$status sh "$work/early.sh" >/dev/null || rc=$?
+        [ "$rc" = "$status" ]
+        [ "$(cat "$work/early/pin-before")" = 0 ]
+        [ "$(cat "$work/gpio8/value")" = "$level" ]
+        if [ "$status" = 0 ]; then
+            [ "$(cat "$work/early/snapshot.jpg")" = kept ]
+        else
+            [ ! -e "$work/early/snapshot.jpg" ]
+        fi
+        [ ! -e "$work/early/snapshot-1.jpg" ] && [ ! -e "$work/early/seed" ] || exit 1
+        rm -rf "$work/early"
+    done
 done
-echo 'ok   - exposure selection, IR, pin restoration and capture failure'
+echo 'ok   - the kept picture is handed over, the LED pin is restored, a failed capture leaves no picture'
 
 # A failed capture must still bring up Majestic. Only a PIR boot creates a claim.
 sed -e "s|/tmp/doorview-early|$work/early|g; s|/tmp/lcd-off.log|$work/lcd.log|g; s|/sys/module/syslink_poll/parameters/reason|$work/reason|g; s|/etc/doorview/|$dir/|g; s|/etc/init.d/|$init/|g; s|/etc/TZ|$work/TZ|g; s|/proc/cmdline|/dev/null|g" "$stage/rcS" > "$work/boot"

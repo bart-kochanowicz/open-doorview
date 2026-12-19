@@ -43,6 +43,7 @@
 #define SNAPSHOT_IO_MS 5000u
 #define SNAPSHOT_PENDING_MS 10000u
 #define SNAPSHOT_RETRY_MS 200u /* while Majestic is still starting */
+#define EARLY_RETRY_MS 40u /* while the boot hook still takes the early picture: only a look for a file */
 
 struct config {
     u32 address;
@@ -216,7 +217,7 @@ int app_main(const char *config_path)
                     }
                     if (result == 1) {
                         snapshot_pending = 1;
-                        snapshot_due_ms = sys_now_ms() + SNAPSHOT_RETRY_MS;
+                        snapshot_due_ms = sys_now_ms() + (early_pending ? EARLY_RETRY_MS : SNAPSHOT_RETRY_MS);
                     } else {
                         last_snapshot_ms = now;
                         have_snapshot = 1;

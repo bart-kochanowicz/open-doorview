@@ -9,6 +9,9 @@
  * writes nothing to flash.
  *
  * Usage: first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file]
+ *                   [-a ir-gpio-value-file]
+ *   -a sets the exposure itself, switches the IR LEDs on in the dark and stops at the first good picture (at most
+ *   -n), which it renames to <prefix>.jpg before it shuts the pipeline down.
  *   -e reads "exptime again dgain ispdgain exposure lines500ms iso" (one line, as printed after "state:" by an
  *   earlier run) and gives it to the sensor library as the initial exposure, so that the automatic exposure starts
  *   near the right value instead of from its default.
@@ -233,6 +236,8 @@ static void step(const char *name, long result)
     X(GK_S32, GK_API_AE_UnRegister, (VI_PIPE, ALG_LIB_S *))                                                            \
     X(GK_S32, GK_API_AWB_Register, (VI_PIPE, ALG_LIB_S *))                                                             \
     X(GK_S32, GK_API_AWB_UnRegister, (VI_PIPE, ALG_LIB_S *))                                                           \
+    X(GK_S32, GK_API_ISP_GetExposureAttr, (VI_PIPE, ISP_EXPOSURE_ATTR_S *))                                            \
+    X(GK_S32, GK_API_ISP_SetExposureAttr, (VI_PIPE, const ISP_EXPOSURE_ATTR_S *))                                      \
     X(GK_S32, GK_API_ISP_QueryExposureInfo, (VI_PIPE, ISP_EXP_INFO_S *))                                               \
     X(GK_S32, GK_API_VPSS_CreateGrp, (VPSS_GRP, const VPSS_GRP_ATTR_S *))                                              \
     X(GK_S32, GK_API_VPSS_StartGrp, (VPSS_GRP))                                                                        \
@@ -247,6 +252,8 @@ static void step(const char *name, long result)
     X(GK_S32, GK_API_VENC_DestroyChn, (VENC_CHN))                                                                      \
     X(GK_S32, GK_API_VENC_GetJpegParam, (VENC_CHN, VENC_JPEG_PARAM_S *))                                               \
     X(GK_S32, GK_API_VENC_SetJpegParam, (VENC_CHN, const VENC_JPEG_PARAM_S *))                                         \
+    X(GK_S32, GK_API_VENC_GetChnParam, (VENC_CHN, VENC_CHN_PARAM_S *))                                                 \
+    X(GK_S32, GK_API_VENC_SetChnParam, (VENC_CHN, const VENC_CHN_PARAM_S *))                                           \
     X(GK_S32, GK_API_VENC_StartRecvFrame, (VENC_CHN, const VENC_RECV_PIC_PARAM_S *))                                   \
     X(GK_S32, GK_API_VENC_StopRecvFrame, (VENC_CHN))                                                                   \
     X(GK_S32, GK_API_VENC_QueryStatus, (VENC_CHN, VENC_CHN_STATUS_S *))                                                \
@@ -321,6 +328,7 @@ static ISP_EXP_INFO_S exposure;
 static int width = 1280, height = 720, quality = 55, fps = 30, pictures = 5;
 static const char *prefix = "/tmp/first-snap";
 static const char *exposure_file;
+static const char *ir_path; /* with -a: the value file of the GPIO that moves the IR-cut filter and lights the LEDs */
 
 /* The noise reduction takes its reference from channel 0 at the sensor's size: with a scaled channel 0 the VPSS took
  * every frame and delivered none (observed on the unit). A smaller picture therefore comes from channel 1. */
@@ -530,6 +538,96 @@ static int read_initial_exposure(ISP_INIT_ATTR_S *initial)
     return 0;
 }
 
+/* ---- our own exposure (-a) ----
+ *
+ * The library's automatic exposure changes the gain by less than a fifth per picture, too slow for a picture within
+ * half a second (observed). With -a the exposure is manual. A change of it shows only 7 pictures later, but the LEDs
+ * show after 3 (both observed), so the first pictures already have the night exposure: in the dark only the LEDs are
+ * switched on, and a bright scene, where the correction takes longer, is corrected in proportion to the reading.
+ * The exposure is the product of time and gain, in microseconds at gain 1. The time stays short against motion blur. */
+#define LONGEST_US 15000u
+#define SHORTEST_US 60u
+#define LARGEST_EXPOSURE (LONGEST_US * 108u)
+#define FIRST_EXPOSURE (LONGEST_US * 62u)
+#define LUMA_LOW 20
+#define LUMA_DARK 35 /* below this in the first reading the LEDs are switched on */
+#define LUMA_TARGET 50
+#define LUMA_HIGH 95
+#define LUMA_WHITE 180 /* above this the reading says little about how much too bright it is */
+#define FIRST_READING 2 /* the reading after picture 1 is the ISP's default of 128 */
+#define LEDS_SETTLE 4
+#define EXPOSURE_SETTLE 7
+
+static GK_U32 total_exposure;
+
+static int set_exposure(GK_U32 total)
+{
+    ISP_EXPOSURE_ATTR_S attributes;
+    long result = p_GK_API_ISP_GetExposureAttr(VI_PIPE_ID, &attributes);
+    if (total < SHORTEST_US)
+        total = SHORTEST_US;
+    if (total > LARGEST_EXPOSURE)
+        total = LARGEST_EXPOSURE;
+    total_exposure = total;
+    if (!result) {
+        GK_U32 time = total < LONGEST_US ? total : LONGEST_US;
+        attributes.enOpType = OP_TYPE_MANUAL;
+        attributes.stManual.enExpTimeOpType = OP_TYPE_MANUAL;
+        attributes.stManual.enAGainOpType = OP_TYPE_MANUAL;
+        attributes.stManual.enDGainOpType = OP_TYPE_MANUAL;
+        attributes.stManual.enISPDGainOpType = OP_TYPE_MANUAL;
+        attributes.stManual.u32ExpTime = time;
+        attributes.stManual.u32AGain = total / (time / 10u) * 1024u / 10u; /* 1024 is a gain of 1 */
+        if (attributes.stManual.u32AGain < 1024)
+            attributes.stManual.u32AGain = 1024;
+        attributes.stManual.u32DGain = 1024;
+        attributes.stManual.u32ISPDGain = 1024;
+        result = p_GK_API_ISP_SetExposureAttr(VI_PIPE_ID, &attributes);
+    }
+    step("exposure", result ? result : (long)total);
+    return result != 0;
+}
+
+/* The LEDs and the filter; the picture becomes grey because the colours mean nothing under IR. */
+static int night_on(void)
+{
+    int fd = (int)syscall(__NR_open, ir_path, O_WRONLY_CREAT_TRUNC, 0600);
+    long result = fd < 0 || syscall(__NR_write, fd, "1\n", 2) != 2;
+    if (fd >= 0)
+        syscall(__NR_close, fd);
+    VENC_CHN_PARAM_S parameters;
+    if (!result && !(result = p_GK_API_VENC_GetChnParam(VENC_CHANNEL, &parameters))) {
+        parameters.bColor2Grey = GK_TRUE;
+        result = p_GK_API_VENC_SetChnParam(VENC_CHANNEL, &parameters);
+    }
+    step("night", result);
+    return result != 0;
+}
+
+/* After every picture: 1 when it is the one to keep. The last picture is kept whatever it looks like. */
+static int choose(int index)
+{
+    static int next_reading = FIRST_READING;
+    GK_U32 luma = exposure.u8AveLum;
+    if (index == pictures)
+        return 1;
+    if (index < next_reading)
+        return 0;
+    if (index == FIRST_READING && luma < LUMA_DARK) {
+        night_on();
+        next_reading = index + LEDS_SETTLE;
+        return 0;
+    }
+    if (luma < LUMA_LOW && total_exposure < LARGEST_EXPOSURE)
+        set_exposure(total_exposure / (luma ? luma : 1) * LUMA_TARGET);
+    else if (luma > LUMA_HIGH && total_exposure > SHORTEST_US)
+        set_exposure(luma > LUMA_WHITE ? total_exposure / 60 : total_exposure / luma * LUMA_TARGET);
+    else
+        return 1;
+    next_reading = index + EXPOSURE_SETTLE;
+    return 0;
+}
+
 static int configure_isp(void)
 {
     long result;
@@ -569,7 +667,7 @@ static int configure_isp(void)
         return 1;
     }
     step("isp", 0);
-    return 0;
+    return ir_path ? set_exposure(FIRST_EXPOSURE) : 0;
 }
 
 static int configure_vpss(void)
@@ -704,14 +802,22 @@ static void print_exposure(const char *label)
     finish(&line, 1);
 }
 
+static void picture_path(struct line *path, int index)
+{
+    path->length = 0;
+    add_text(path, prefix);
+    if (index) {
+        add_text(path, "-");
+        add_number(path, (unsigned long)index, 10, 0);
+    }
+    add_text(path, ".jpg");
+    path->text[path->length] = 0;
+}
+
 static int write_picture(int index, VENC_STREAM_S *stream)
 {
-    struct line path = { .length = 0 };
-    add_text(&path, prefix);
-    add_text(&path, "-");
-    add_number(&path, (unsigned long)index, 10, 0);
-    add_text(&path, ".jpg");
-    path.text[path.length] = 0;
+    struct line path;
+    picture_path(&path, index);
     int fd = (int)syscall(__NR_open, path.text, O_WRONLY_CREAT_TRUNC, 0600);
     if (fd < 0)
         return 1;
@@ -772,6 +878,14 @@ static int capture(void)
         if (failed) {
             step("write picture", -1);
             return 1;
+        }
+        if (ir_path && choose(index)) {
+            struct line kept, final;
+            picture_path(&kept, index);
+            picture_path(&final, 0);
+            result = syscall(__NR_rename, kept.text, final.text);
+            step("kept picture", result ? result : index);
+            return result != 0;
         }
     }
     /* The line for -e on the next run. */
@@ -871,6 +985,9 @@ static int parse_arguments(int count, char **arguments)
         case 'e':
             exposure_file = value;
             break;
+        case 'a':
+            ir_path = value;
+            break;
         default:
             return 1;
         }
@@ -899,7 +1016,7 @@ static int main(int count, char **arguments, char **environment)
     started_ms = boot_ms();
     if (parse_arguments(count, arguments)) {
         say(2, "usage: first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] ",
-            "[-e exposure-file]");
+            "[-e exposure-file] [-a ir-gpio-value-file]");
         return 2;
     }
     step("start", 0);

@@ -111,3 +111,17 @@ All from a test build of the network driver loaded into RAM (`wifi` and `log_fra
 - One cold PIR wake-up, one U-Boot banner, reason `pir`. The owner saw the LCD stay dark, and GPIO 13 read 0. From the banner: frame 10 at about 6.9 s, pipeline torn down at about 7.3 s, picture complete in Home Assistant's archive at 8.9 s (28,926 bytes, sent in 1117 ms, SHA-256 identical to the camera's). Majestic started at 7.4 s and served a JPEG afterwards. The archive's file time is Home Assistant's clock and the banner time the Mac's; the two differed by 6 ms when compared over one open connection.
 - In that picture a person is visible, but dark, blurred by motion and with a violet cast. The mean luma stayed at 12 to 15 in all ten frames although the IR LEDs were switched on at Linux uptime 4.23 s, before most of them. The face is not recognisable. The person filter did not move the picture to `no-person`.
 - The daemon did not go to sleep in its tests on a host that had been up for more than 2^31 ms (about 25 days): the first standby attempt compared against a zero time. Fixed in the stage 15 daemon.
+
+## A usable early picture at night (2026-12-19)
+
+RAM tests on the same unit, warm starts, Majestic stopped, a dark staircase without a person in view.
+
+- The automatic exposure raised the gain by at most about a fifth per picture. Setting its speed to 255 did not make that clearly faster.
+- With the LEDs already on, 15 ms at a gain of 53 gave a usable picture from picture 1. The shipped 33 ms at a gain of 13 was still rising at picture 14.
+- Delays: switching the LEDs on shows in the ISP's reading 3 pictures later, a new exposure 7 pictures later (the reading often moves only every fourth picture). Setting the interval of the automatic exposure to 1 did not shorten that.
+- So `first-snap -a` starts at 15 ms and a gain of 62 (the sensor reports 53), reads the light at picture 2 and in the dark only switches the LEDs on and the JPEG to grey. Two runs kept picture 6 at 340 and 341 ms from the program's start, with a reading of 33 (target 50); the old script handed over picture 10 only after the shutdown, at about 1040 ms.
+- The bright path was only exercised with a RAM build with lowered limits and the LEDs as the light: three corrections, down and up again, kept picture 23 at 910 ms. Real daylight was not tested.
+- A rehearsal with the new daemon from RAM published the picture (49,754 bytes in 1110 ms) and it reached Home Assistant.
+- During a transfer of about 1 MB over the UART the camera stopped answering and 94 s later was asleep with its keep-alive armed, although the stay-awake file had existed. A restart that cleared `/tmp` would explain it; it was not seen directly. The same happened once earlier that day during a long transfer. Transfers of single small files worked.
+- The revised stage 15 replaced the first one on the unit (its rollback, then the installer) after two identical overlay reads and the owner's approval; all installed files matched their hashes, 140 KB stayed free.
+- One cold PIR wake-up in the dark, the LCD dark (owner). From the banner: picture kept at about 6.65 s (Linux uptime 4.214 s), complete in Home Assistant's archive at 8.55 s (44,509 bytes, the size the camera logged, sent in 1235 ms). Majestic served a JPEG afterwards. The picture is sharp, grey and evenly lit, with a reading between 30 and 39. **Nobody is in it:** the owner had walked past and was out of the picture by then, and the person filter moved it to `no-person`. Motion blur on a person is therefore still untested.

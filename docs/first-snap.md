@@ -1,6 +1,6 @@
 # A faster first picture: `first-snap`
 
-**Observed on one unit (2026-12-19).** [Stage 15](install-guide.md) runs this program at a PIR wake-up, before Majestic, and the MQTT daemon publishes its picture. In one cold wake-up the picture was taken about 6.9 s after the U-Boot banner and was in Home Assistant at 8.9 s; it was [dark and blurred](log.md#the-early-picture-over-mqtt-2026-12-19). A warm start takes 183 to 192 ms to the first 1080p JPEG.
+**Observed on one unit (2026-12-19).** [Stage 15](install-guide.md) runs this program at a PIR wake-up, before Majestic, and the MQTT daemon publishes its picture. In the last cold wake-up the picture was taken about 6.65 s after the U-Boot banner and was in Home Assistant at 8.55 s, [sharp and evenly lit at night](log.md#a-usable-early-picture-at-night-2026-12-19), but the person had already walked past. A warm start takes 183 to 192 ms to the first 1080p JPEG.
 
 ## The question
 
@@ -29,7 +29,7 @@ Each picture has a time. Its exposure values show from which frame on the pictur
 - **Initial exposure.** `-e <file>` hands the last exposure (the `state:` line of an earlier run) to the sensor library's `pfnSetInit` before the ISP starts. The automatic exposure can then start near the right value instead of from its default. The GC2053 library used the supplied exposure in one warm test. Pass only the seven numbers after the label.
 
 ```
-first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file]
+first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file] [-a ir-gpio-value-file]
 defaults:  -n 5 -w 1280 -h 720 -q 55 -f 30 -o /tmp/first-snap
 ```
 
@@ -79,14 +79,15 @@ The fix: `tools/build-in-container.sh` links the compatibility library after the
 ## How stage 15 uses it
 
 1. `rcS` creates `/tmp/doorview-early/pending` if the wake-up reason is `pir`. Any other start skips the capture.
-2. After `S70vendor`, [`early-snap.sh`](../firmware/stage15-early-snapshot/payload/etc/doorview/early-snap.sh) takes ten 960 × 540 pictures with a fixed starting exposure. If the second and third exposure readings are dark it switches the IR LEDs on (GPIO 8). It keeps frame 1 if that was bright enough, otherwise frame 10, renames it to `snapshot.jpg` and restores GPIO 8. Majestic starts afterwards, whether or not this worked.
+2. After `S70vendor`, [`early-snap.sh`](../firmware/stage15-early-snapshot/payload/etc/doorview/early-snap.sh) runs `first-snap -a` at 960 × 540. It starts with a night exposure: 15 ms against motion blur and a gain of 62. If the second reading is dark it switches the IR LEDs on (GPIO 8) and the JPEG to grey, and keeps the picture 4 frames later. If the scene is bright it corrects the exposure, 7 frames per step. It renames the kept picture to `snapshot.jpg` at once, then shuts the pipeline down; the script restores GPIO 8. Majestic starts afterwards, whether or not this worked.
 3. Meanwhile the network and the daemon start. The daemon claims `pending`, checks the JPEG and publishes it to the usual snapshot topic. After 3 s without a valid picture it asks Majestic.
 
 Scaled sizes take the picture from VPSS channel 1 and keep channel 0 at full size; with channel 0 alone the capture timed out.
 
 ## What is left to gain
 
-Estimates from the one measured wake-up:
+- **Bright scenes** need one to three corrections of about 0.23 s each. Starting nearer to daylight would need to know the time of day or the last exposure, and the camera keeps neither while it sleeps.
+- **Sending** takes about 1 s, and about 2.4 s pass before the kernel clock starts.
+- **Noise:** the pictures use the sensor library's default tuning.
 
-- **Delay:** the script waits about 0.45 s for the pipeline to shut down before it hands the picture over, and the daemon looks every 200 ms. Removing both would give roughly 8.3 s instead of 8.9 s. Sending takes about 1 s, and about 2.4 s pass before the kernel clock starts.
-- **Night quality:** switch the IR LEDs on before the first frame when the last wake-up was dark, limit the exposure time against motion blur, and choose the picture by brightness instead of a fixed frame number.
+The measurements behind the exposure are in the [work log](log.md#a-usable-early-picture-at-night-2026-12-19).
