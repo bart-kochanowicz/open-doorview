@@ -47,4 +47,4 @@ cp /tmp/uImage /out/experimental.uImage
 cd /out
 sha256sum kernel.config experimental.uImage > SHA256SUMS
 cat SHA256SUMS
-echo 'Experimental kernel only. No boot on hardware verified.'
+echo 'Experimental kernel. Run on one camera; no stage installs it.'
