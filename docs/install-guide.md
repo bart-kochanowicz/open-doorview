@@ -22,7 +22,7 @@ Read [Before you start](#before-you-start) completely. **Flashing replaces the f
 | 15. Early PIR picture | Capture before Majestic, with the LCD dark | Observed on one unit at 6.65 s from the U-Boot banner |
 | 16. SSH on demand | Key-only access after a network wake | Installed on one unit |
 | 17. Button preview | Show the picture without waiting for the network | Observed on one unit at about 10 s from the banner |
-| 18. Fast camera startup | Direct preview and earlier PIR capture | [RAM tests](log.md#early-video-and-direct-preview-2026-12-20) on one unit. Cold timing and the lit panel are unverified. |
+| 18. Fast camera startup | Direct preview and earlier PIR capture | [Installed on one unit](log.md#stage-18-installation-2026-12-20). Button picture at about 6.6 s from the banner (observed once). PIR picture at about 6.1 s (observed once). |
 
 One camera was used throughout. Other units, batches or firmware revisions are untested. See [known limits](known-limits.md) before relying on any of it.
 
