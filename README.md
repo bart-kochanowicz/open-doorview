@@ -15,6 +15,7 @@ Developed and tested on **one** RH-PD10 (Goke GK7202V300, 8 MiB SPI NOR, GC2053 
 | **Sleep like the factory firmware** | works (stages 4 to 10): sleeps after 60 s without activity, wakes by the PIR or a button; a PIR wake-up reaches a "person at the door" alert in Home Assistant about 12 s after power-on (measured; the person check runs on a home server) |
 | Snapshots and live view over MQTT | works (960 × 540 snapshots after motion; small frames on demand); Home Assistant never reaches the camera |
 | Early picture after a PIR wake-up (stage 15) | works: taken about 6.65 s and in Home Assistant 8.55 s after the U-Boot banner, with the IR LEDs in the dark; someone who only walks past is already gone by then; daylight not tested, see [first-snap](docs/first-snap.md) |
+| [Experimental Linux kernel](docs/building.md#experimental-kernel) | Reproducible offline build. Only the decompressor has run on the camera. No stage installs this image. |
 | [Faster PIR and button startup](docs/first-snap.md#stage-18) (stage 18) | Both binaries ran from RAM on this camera. The cold boot and the lit panel still need a hardware test. |
 | Night vision (IR-cut filter and IR LEDs) | works through Majestic with one GPIO (8); after a wake-up in the dark night mode comes within about 3 s and a picture taken by Majestic waits for it (stage 13), see [night vision](docs/night-vision.md) |
 | RTSP and the web interface | possible (stages 1 to 3), but **switched off on the unit** for start-up time and security; the web interface is an administrator interface with no roles |

@@ -40,6 +40,12 @@ If you use a different OpenIPC image than the one in [openipc-flash.md](openipc-
 
 The installers check the hash of the files they replace. The chain is: stage 2 requires the exact stage 1 `S41doorview-network` and `syslink_net.ko`; stage 3 requires the exact stage 2 `syslink_net_irq.ko`. All of these reproduce bit for bit, so a rebuild fits. If you change source, you change a hash and the next stage's installer will refuse: edit the pinned hashes in that stage's `install.sh` and `rollback.sh` on purpose, and re-run its tests.
 
+## Experimental kernel
+
+Run `tools/build.sh` and then `tools/build-fast-kernel.sh`. The second command builds a separate `build/fast-kernel/experimental.uImage` for the observed 8 MiB NOR layout. It uses gzip inside the ARM zImage and appends the checked device tree. It compares all four rebuilt project modules with the stock-config builds and checks both CRCs, addresses, payload, DTB and erase-block boundary.
+
+This offline experiment omits USB data, Ethernet, network filesystems, NAND and UBI. The generic wireless stack and bridge are configured as modules and are not supplied. The camera uses its custom SDIO driver. Matching module builds and symbols do not establish full vendor ABI compatibility. The image has never booted on this board. No stage installs it.
+
 ## Formatting
 
 ```sh
