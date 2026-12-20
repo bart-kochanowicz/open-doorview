@@ -1,0 +1,48 @@
+#!/bin/sh
+
+MODULE_DIR=${DOORVIEW_MODULE_DIR:-/etc/doorview}
+SDIO_DEVICE=/sys/bus/sdio/devices/mmc1:0001:1
+early=/tmp/doorview-early
+
+start() {
+    n=0
+    board=
+    launched=no
+    while [ "$n" -lt 10 ]; do
+        insmod "$MODULE_DIR/syslink_poll.ko" bit_us=12 || return 1
+        # The GPIO exchange has ended. Overlap board setup with the kernel's asynchronous SDIO rescan.
+        if [ "$1" = fast ] && [ "$launched" = no ]; then
+            reason=
+            read -r reason < /sys/module/syslink_poll/parameters/reason
+            case "$reason" in
+                pir|wifikey|key)
+                    sh "$MODULE_DIR/fast-video.sh" board "$reason" > "$early/board.log" 2>&1 &
+                    board=$!
+                    launched=yes
+                    ;;
+            esac
+        fi
+        w=0
+        while [ "$w" -lt 10 ] && [ ! -e "$SDIO_DEVICE" ]; do
+            sleep 0.1
+            w=$((w + 1))
+        done
+        if [ -e "$SDIO_DEVICE" ]; then
+            insmod "$MODULE_DIR/syslink_bg.ko"
+            result=$?
+            [ -z "$board" ] || wait "$board"
+            return "$result"
+        fi
+        # Never run other startup work during another bit-banged handshake.
+        [ -z "$board" ] || wait "$board"
+        board=
+        rmmod syslink_poll || return 1
+        n=$((n + 1))
+    done
+    return 1
+}
+
+case "$1" in
+    start|fast) start "$1" ;;
+    *) echo "Usage: $0 {start|fast}" >&2; exit 2 ;;
+esac

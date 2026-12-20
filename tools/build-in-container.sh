@@ -93,7 +93,7 @@ if [ -f "$repo/build/rootfs-libs/libgk_api.so" ] && [ -f "$repo/build/rootfs-lib
         -I"$src/openhisilicon/include" -Wl,--allow-shlib-undefined -Wl,--dynamic-linker=/lib/ld-musl-arm.so.1 -Wl,--build-id \
         -o "$out/userland/vo-live-30" "$lcd/vo-live-30.c" -L"$repo/build/rootfs-libs" -l:libgk_api.so -l:libc.so
     ${cross}strip "$out/userland/vo-live-30"
-    # A measurement prototype (docs/first-snap.md). It links the vendor libraries as load-time dependencies, as
+    # Early capture (docs/first-snap.md) links the vendor libraries as load-time dependencies, as
     # Majestic does, and the uClibc compatibility library of stage 2 after them. The order matters: both
     # libsecurec and the compatibility library define snprintf_s, with different arguments (securec's has a count
     # before the format), and musl binds the first definition in load order. With the compatibility library first,
@@ -104,12 +104,18 @@ if [ -f "$repo/build/rootfs-libs/libgk_api.so" ] && [ -f "$repo/build/rootfs-lib
     if [ "$have_vendor" = yes ]; then
         links=
         for lib in $vendor_libs; do links="$links -l:$lib"; done
-        ${cross}gcc -Os -mfloat-abi=soft -march=armv7-a -ffreestanding -fno-stack-protector -nostdlib \
-            -I"$src/openhisilicon/include" -Wl,--allow-shlib-undefined -Wl,--no-as-needed \
-            -Wl,--dynamic-linker=/lib/ld-musl-arm.so.1 -Wl,--build-id -o "$out/userland/first-snap" \
-            "$repo/firmware/userland/capture/first-snap.c" -L"$repo/firmware/stage2-lcd/payload/etc/doorview-lcd" \
-            -L"$repo/build/rootfs-libs" $links -l:libuclibc-compat.so -l:libc.so -lgcc
-        ${cross}strip "$out/userland/first-snap"
+        build_capture() { # <source dir> <output name>
+            ${cross}gcc -Os -mfloat-abi=soft -march=armv7-a -ffreestanding -fno-stack-protector -nostdlib \
+                -I"$src/openhisilicon/include" -Wl,--allow-shlib-undefined -Wl,--no-as-needed \
+                -Wl,--dynamic-linker=/lib/ld-musl-arm.so.1 -Wl,--build-id -o "$out/userland/$2" \
+                "$1/first-snap.c" -L"$repo/firmware/stage2-lcd/payload/etc/doorview-lcd" \
+                -L"$repo/build/rootfs-libs" $links -l:libuclibc-compat.so -l:libc.so -lgcc
+            ${cross}strip "$out/userland/$2"
+        }
+        build_capture "$repo/firmware/userland/capture" first-snap
+        if [ -d "$old/userland/capture-stage15" ]; then
+            build_capture "$old/userland/capture-stage15" first-snap-stage15
+        fi
     else
         echo "first-snap skipped: tools/extract-rootfs-libs.sh did not extract the vendor libraries"
     fi

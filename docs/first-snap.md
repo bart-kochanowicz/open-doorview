@@ -19,7 +19,7 @@ After a PIR wake-up the snapshot is the slowest step that is still ours to chang
 7. the ISP thread;
 8. a JPEG channel with mini-buffer mode enabled explicitly. Without it the cold encoder rejected the stream buffer (0xa0088003).
 
-It then writes the first N pictures to `/tmp/first-snap-<n>.jpg`. For every step and every picture it prints the time since boot (the clock of the kernel log, so the lines match `dmesg`) and the time since its own start. After every picture it also prints the ISP's exposure state: the mean luma, the histogram error, the exposure values and the ISO.
+Without `-a` it writes the first N pictures to `/tmp/first-snap-<n>.jpg`. For every step and every picture it prints the time since boot (the clock of the kernel log, so the lines match `dmesg`) and the time since its own start. After every picture it also prints the ISP's exposure state: the mean luma, the histogram error, the exposure values and the ISO.
 
 Each picture has a time. Its exposure values show from which frame on the picture is usable (the automatic exposure starts from a default and needs some frames to settle). Together the two give the answer.
 
@@ -29,7 +29,7 @@ Each picture has a time. Its exposure values show from which frame on the pictur
 - **Initial exposure.** `-e <file>` hands the last exposure (the `state:` line of an earlier run) to the sensor library's `pfnSetInit` before the ISP starts. The automatic exposure can then start near the right value instead of from its default. The GC2053 library used the supplied exposure in one warm test. Pass only the seven numbers after the label.
 
 ```
-first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file] [-a ir-gpio-value-file]
+first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file] [-a ir-gpio-value-file] [-l preview-seconds]
 defaults:  -n 5 -w 1280 -h 720 -q 55 -f 30 -o /tmp/first-snap
 ```
 
@@ -83,6 +83,12 @@ The fix: `tools/build-in-container.sh` links the compatibility library after the
 3. Meanwhile the network and the daemon start. The daemon claims `pending`, checks the JPEG and publishes it to the usual snapshot topic. After 3 s without a valid picture it asks Majestic.
 
 Scaled sizes take the picture from VPSS channel 1 and keep channel 0 at full size; with channel 0 alone the capture timed out.
+
+## Stage 18
+
+After a valid GPIO handshake, `S39doorview` starts board setup during SDIO enumeration. On the checked 64 MiB unit `fast-video.sh` loads the sensor, ISP, JPEG and watchdog dependencies first. H.264, H.265, IVE, PWM, SPI, ADC and cipher wait until capture finishes. A failed board check or driver load returns to `S70vendor`.
+
+The PIR path only writes the selected JPEG. At an initial luma of zero the program increases gain while the LEDs settle. Nonzero readings use the stage 15 thresholds. On a button wake the [panel wrapper](lcd-and-button.md#direct-preview-in-stage-18) supplies `-l 32` and the pin and stop markers. The JPEG encoder then requests 4 fps while the panel follows the sensor. Only one program owns the ISP at a time.
 
 ## What is left to gain
 

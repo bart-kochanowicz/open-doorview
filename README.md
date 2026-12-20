@@ -15,9 +15,11 @@ Developed and tested on **one** RH-PD10 (Goke GK7202V300, 8 MiB SPI NOR, GC2053 
 | **Sleep like the factory firmware** | works (stages 4 to 10): sleeps after 60 s without activity, wakes by the PIR or a button; a PIR wake-up reaches a "person at the door" alert in Home Assistant about 12 s after power-on (measured; the person check runs on a home server) |
 | Snapshots and live view over MQTT | works (960 × 540 snapshots after motion; small frames on demand); Home Assistant never reaches the camera |
 | Early picture after a PIR wake-up (stage 15) | works: taken about 6.65 s and in Home Assistant 8.55 s after the U-Boot banner, with the IR LEDs in the dark; someone who only walks past is already gone by then; daylight not tested, see [first-snap](docs/first-snap.md) |
+| [Experimental Linux kernel](docs/building.md#experimental-kernel) | Reproducible build, installed by hand on one camera on 2026-12-20. Linux starts about 0.9 s earlier. In one of the first ten starts the Wi-Fi did not come up. No stage installs this image. |
+| [Faster PIR and button startup](docs/first-snap.md#stage-18) (stage 18) | Installed on one camera. One button wake showed the picture about 6.6 s after the U-Boot banner. One PIR wake took its picture at about 6.1 s and Home Assistant had it at about 7.9 s. |
 | Night vision (IR-cut filter and IR LEDs) | works through Majestic with one GPIO (8); after a wake-up in the dark night mode comes within about 3 s and a picture taken by Majestic waits for it (stage 13), see [night vision](docs/night-vision.md) |
 | RTSP and the web interface | possible (stages 1 to 3), but **switched off on the unit** for start-up time and security; the web interface is an administrator interface with no roles |
-| Front button lights the LCD with a 30 s live preview | works while the camera is awake; after a front-button wake-up (stage 11) installed, not checked yet |
+| Front button lights the LCD with a 30 s live preview | works; a press that wakes the camera shows the picture about 6.6 s after the U-Boot banner with stage 18 (about 10 s with stage 17) |
 | Waking the sleeping camera from Home Assistant (live view on demand) | works from the server (stage 14): the coprocessor holds a connection to it while the camera sleeps and wakes it on a 6-byte pattern, 7.5 to 8.7 s to the broker, and the live view starts by itself; Start in Home Assistant's live view triggers it (observed once, 8 s to the broker), see [waking from the network](docs/remote-wake.md) |
 | SSH without a cable (stage 16) | starts only after a wake-up from the network, public keys only; a login and a file transfer from another network work |
 | Battery, USB and button as MQTT/Home Assistant entities | works (stage 3 and later); while the camera sleeps they are unavailable, the homelab keeps the last battery reading |
@@ -36,7 +38,7 @@ What is **not** done or not known (battery life in sleep mode, battery scale, PI
 | Path | Contents |
 |---|---|
 | `docs/` | install guide, hardware notes, procedures, known limits, work log |
-| `firmware/stage1-wifi`, `stage2-lcd`, `stage3-mqtt`, `stage4-sleep`, `stage5-sleep-daemon`, `stage6-wake-timer`, `stage7-pir-motion`, `stage8-fast-boot`, `stage9-lean`, `stage10-early-daemon`, `stage11-wake-preview`, `stage12-pir-high`, `stage13-night-wait`, `stage14-remote-wake`, `stage15-early-snapshot`, `stage16-ssh-on-demand` | installable packages: installer, rollback, payload, tests ([overview](firmware/README.md)) |
+| `firmware/stage1-wifi`, `stage2-lcd`, `stage3-mqtt`, `stage4-sleep`, `stage5-sleep-daemon`, `stage6-wake-timer`, `stage7-pir-motion`, `stage8-fast-boot`, `stage9-lean`, `stage10-early-daemon`, `stage11-wake-preview`, `stage12-pir-high`, `stage13-night-wait`, `stage14-remote-wake`, `stage15-early-snapshot`, `stage16-ssh-on-demand`, `stage17-button-light`, `stage18-fast-camera` | installable packages: installer, rollback, payload, tests ([overview](firmware/README.md)) |
 | `firmware/kernel/` | source of the SDIO/Wi-Fi kernel modules |
 | `firmware/userland/` | LCD and button programs, the MQTT daemon (split by topic in `mqtt/parts/`), the early capture program `first-snap` |
 | `tools/` | host-side helpers: UART upload and backup, Wi-Fi configuration, JFFS2 reader, build, formatting and packaging scripts |

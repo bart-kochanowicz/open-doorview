@@ -7,9 +7,11 @@ firmware/
   stage1-wifi/    S39 handshake, SDIO modules, S41 Wi-Fi start-up, configure.sh for the credentials
   stage2-lcd/     interrupt-driven SDIO driver, S41 that prefers it, LCD + button service
   stage3-mqtt/    MQTT daemon, S97 hook, driver that also logs power frames, configure.sh for the broker
+  stage18-fast-camera/   early video modules, direct LCD preview and PIR capture
   kernel/         source of every kernel module (one directory per module, built out of tree)
   userland/
     lcd/          vo-live-30.c and button-preview.c (what stage 2 installs)
+    capture/      first-snap.c and preview.c for the GC2053 and the LCD
     mqtt/         doorview-mqtt.c, its two platform layers and its tests
   EXPECTED-BUILDS.txt   hashes of the binaries that were tested
 ```
@@ -21,16 +23,18 @@ firmware/
 | 1 `stage1-wifi` | `/etc/init.d/S39doorview`, `/etc/init.d/S41doorview-network`, `/etc/doorview/{syslink_poll.ko,syslink_bg.ko,syslink_net.ko}`; `configure.sh` adds `/etc/doorview/{station.hex,address,mac}` | nothing | a fresh OpenIPC overlay |
 | 2 `stage2-lcd` | `/etc/init.d/S96doorview-lcd`, `/etc/doorview/syslink_net_irq.ko`, `/etc/doorview-lcd/*` | `S41doorview-network` (the old one is kept as `/etc/doorview/S41doorview-network.previous`) | stage 1, exactly |
 | 3 `stage3-mqtt` | `/etc/init.d/S97doorview-mqtt`, `/etc/doorview/doorview-mqtt`; `configure.sh` adds `/etc/doorview/mqtt.conf` | `/etc/doorview/syslink_net_irq.ko` (the old one is kept as `syslink_net_irq.ko.previous`) | stage 2, exactly |
+| [4–17](../docs/install-guide.md#optional-stages) | Sleep, PIR, faster startup, remote wake, SSH and button preview | See each installer for the exact pins | In order |
+| 18 `stage18-fast-camera` | `/etc/doorview/fast-video.sh` | `first-snap`, `doorview-mqtt`, `early-snap.sh`, `live-30.sh`, `S39doorview` and `rcS` | Stage 17 and the checked board and drivers |
 
 Not touched by any stage: the bootloader, its environment, the kernel, the factory identity and MAC (the MAC is only *read* from your backup and written to `/etc/doorview/mac`), and `/etc/majestic.yaml` (optional, by hand).
 
-The boot order is by file name: `S39` handshake, `S41` network, `S95majestic` (OpenIPC's video server), `S96` LCD service (starts itself in the background after 20 s), `S97` MQTT daemon.
+From stage 8 onward `rcS` controls the boot order. In stage 18 the camera and the network start in parallel after the initial handshake. The [first picture](../docs/first-snap.md#stage-18) can precede both the MQTT connection and Majestic.
 
 ## Properties every installer has
 
 - It checks that the writable overlay is the jffs2 partition `/dev/mtdblock5` and that nothing masks the target directories, and refuses otherwise.
-- It refuses to overwrite any existing file, and (stages 2 and 3) to replace any file whose hash is not the tested one.
-- It verifies every staged file against `SHA256SUMS` before it changes anything, copies through temporary files, verifies each copy with `cmp`, and puts the boot hooks in last so a hook never exists without what it needs.
+- A new path must be unused. A replacement must match the pinned original hash.
+- It verifies every staged file against `SHA256SUMS` before it changes anything, copies through temporary files, verifies the copies, and puts the boot hooks in last so a hook never exists without what it needs.
 - If any step fails it restores the exact previous tree itself.
 - `rollback.sh` restores the previous state and refuses if a file was changed since.
 - It prints one `..._INSTALLED` marker on success and nothing sensitive at any time.
@@ -42,7 +46,7 @@ The boot order is by file name: `S39` handshake, `S41` network, `S95majestic` (O
 |---|---|
 | `S39doorview` | loads `syslink_poll.ko bit_us=12`, waits for the SDIO device, retries up to ten times, then loads `syslink_bg.ko` |
 | `S41doorview-network` (stage 2 version) | waits for the handshake, unloads `syslink_bg`, loads `syslink_net_irq.ko` (IRQ GPIO 36, 100 ms fallback poll) and falls back to the polling `syslink_net.ko`, then to the heartbeat driver; sets the MAC, MTU 700, the address and brings `dv0` up; queues the station connection from `station.hex`. Does nothing if the Wi-Fi configuration files are missing |
-| `S96doorview-lcd` | starts `/etc/doorview-lcd/service` 20 s after boot, in the background; `stop`, `restart`, `status` pass through |
+| `S96doorview-lcd` | starts the listener after a delay (20 s by default, 1 s on a stage 18 PIR wake) or shows the Majestic preview on a button wake. A successful direct preview in stage 18 starts the listener itself. |
 | `S97doorview-mqtt` | starts `doorview-mqtt` only if `/etc/doorview/mqtt.conf` exists |
 
 ## Where the numbers come from

@@ -13,6 +13,7 @@ Run these on your computer. The ones that talk to the camera need `DOORVIEW_UART
 | `fetch-vendor.sh` | downloads the proprietary vendor video module and checks its hash |
 | `package.sh <stage>` | assembles the installable package and archive for a stage |
 | `build.sh`, `build-in-container.sh`, `extract-rootfs-libs.sh`, `pins.sh`, `build/Dockerfile` | the reproducible build ([docs/building.md](../docs/building.md)); the earlier stage sources come from git history |
+| `build-fast-kernel.sh` | builds and checks the [experimental kernel](../docs/building.md#experimental-kernel) offline, without installing it |
 | `format.sh [--check]`, `format/Dockerfile` | formats the C sources with clang-format ([docs/building.md](../docs/building.md#formatting)) |
 | `tests/run-tests.sh` | tests for the helpers that need no camera |
 

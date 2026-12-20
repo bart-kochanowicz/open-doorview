@@ -1,15 +1,10 @@
 /*
- * first-snap: a measurement prototype, not a Majestic replacement. It starts the camera pipeline of the GK7202V300
- * (sensor, ISP, VI, VPSS, JPEG encoder) the way OpenIPC's divinus streamer does for this chip family, writes the
- * first N JPEG pictures to files and prints, for every step and every picture, the time since boot (the clock of
- * the kernel log) and the exposure state of the ISP. It answers one question: how soon after its start can a
- * program without Majestic's other work hand over a usable picture?
- *
- * Stage 15 runs it at a PIR wake-up, before Majestic starts. By hand, run it from RAM (/tmp) with Majestic stopped; it
- * writes nothing to flash.
+ * Capture the first useful GC2053 picture before Majestic starts. A button wake also feeds the panel directly
+ * from the scaler while the JPEG encoder supplies the MQTT daemon. Run from RAM with Majestic stopped.
  *
  * Usage: first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] [-e exposure-file]
- *                   [-a ir-gpio-value-file]
+ *                   [-a ir-gpio-value-file] [-l preview-seconds]
+ *   -l requires -a, a scaled output and the panel wrapper (preview.pins, preview.stop). It updates <prefix>.frame.
  *   -a sets the exposure itself, switches the IR LEDs on in the dark and stops at the first good picture (at most
  *   -n), which it renames to <prefix>.jpg before it shuts the pipeline down.
  *   -e reads "exptime again dgain ispdgain exposure lines500ms iso" (one line, as printed after "state:" by an
@@ -32,6 +27,7 @@
 #include "gk_api_vpss.h"
 #include "mipi.h"
 #include "sns_ctrl.h"
+#include "../lcd/panel.h"
 
 /* The GC2053 as /etc/sensors/gc2053_i2c_1080p.ini describes it (the file Majestic uses on this camera). */
 #define SENSOR_LIBRARY "/usr/lib/sensors/libsns_gc2053.so"
@@ -66,6 +62,7 @@ extern long syscall(long number, ...);
 #define O_RDONLY 0
 #define O_RDWR 2
 #define O_WRONLY_CREAT_TRUNC (01 | 0100 | 01000)
+#define CLOCK_MONOTONIC 1
 #define CLOCK_BOOTTIME 7
 #define POLLIN 1
 
@@ -328,6 +325,8 @@ static ISP_EXP_INFO_S exposure;
 static int width = 1280, height = 720, quality = 55, fps = 30, pictures = 5;
 static const char *prefix = "/tmp/first-snap";
 static const char *exposure_file;
+static int preview_seconds;
+static int night;
 static const char *ir_path; /* with -a: the value file of the GPIO that moves the IR-cut filter and lights the LEDs */
 
 /* The noise reduction takes its reference from channel 0 at the sensor's size: with a scaled channel 0 the VPSS took
@@ -361,6 +360,11 @@ static int configure_buffers(void)
         config.astCommPool[2].u64BlkSize =
             align_up((GK_U32)width, 16) * align_up((GK_U32)height, 16) * 3 / 2 + 16 * (GK_U32)height * 3 / 2;
         config.astCommPool[2].u32BlkCnt = 2;
+    }
+    if (preview_seconds) {
+        config.u32MaxPoolCnt = 4;
+        config.astCommPool[3].u64BlkSize = (LCD_WIDTH + 16) * LCD_HEIGHT * 3 / 2;
+        config.astCommPool[3].u32BlkCnt = 6;
     }
     p_GK_API_SYS_Exit();
     p_GK_API_VB_Exit();
@@ -543,7 +547,7 @@ static int read_initial_exposure(ISP_INIT_ATTR_S *initial)
  * The library's automatic exposure changes the gain by less than a fifth per picture, too slow for a picture within
  * half a second (observed). With -a the exposure is manual. A change of it shows only 7 pictures later, but the LEDs
  * show after 3 (both observed), so the first pictures already have the night exposure: in the dark only the LEDs are
- * switched on, and a bright scene, where the correction takes longer, is corrected in proportion to the reading.
+ * switched on, with a gain correction if the reading is zero. A bright scene is corrected in proportion to the reading.
  * The exposure is the product of time and gain, in microseconds at gain 1. The time stays short against motion blur. */
 #define LONGEST_US 15000u
 #define SHORTEST_US 60u
@@ -600,11 +604,12 @@ static int night_on(void)
         parameters.bColor2Grey = GK_TRUE;
         result = p_GK_API_VENC_SetChnParam(VENC_CHANNEL, &parameters);
     }
+    night = !result;
     step("night", result);
     return result != 0;
 }
 
-/* After every picture: 1 when it is the one to keep. The last picture is kept whatever it looks like. */
+/* After every picture: 1 when it is the one to keep. Keep the last picture even at the exposure limits. Return -1 on failure. */
 static int choose(int index)
 {
     static int next_reading = FIRST_READING;
@@ -614,18 +619,25 @@ static int choose(int index)
     if (index < next_reading)
         return 0;
     if (index == FIRST_READING && luma < LUMA_DARK) {
-        night_on();
+        if (night_on())
+            return -1;
+        /* At zero ambient light the first IR reading can still be too dark. Let gain and LEDs settle together. */
+        if (!luma) {
+            next_reading = index + EXPOSURE_SETTLE;
+            return set_exposure(LARGEST_EXPOSURE) ? -1 : 0;
+        }
         next_reading = index + LEDS_SETTLE;
         return 0;
     }
+    GK_U32 target;
     if (luma < LUMA_LOW && total_exposure < LARGEST_EXPOSURE)
-        set_exposure(total_exposure / (luma ? luma : 1) * LUMA_TARGET);
+        target = total_exposure / (luma ? luma : 1) * LUMA_TARGET;
     else if (luma > LUMA_HIGH && total_exposure > SHORTEST_US)
-        set_exposure(luma > LUMA_WHITE ? total_exposure / 60 : total_exposure / luma * LUMA_TARGET);
+        target = luma > LUMA_WHITE ? total_exposure / 60 : total_exposure / luma * LUMA_TARGET;
     else
         return 1;
     next_reading = index + EXPOSURE_SETTLE;
-    return 0;
+    return set_exposure(target) ? -1 : 0;
 }
 
 static int configure_isp(void)
@@ -781,14 +793,12 @@ static void *isp_thread(void *unused)
     return NULL;
 }
 
-static void print_exposure(const char *label)
+static int read_exposure(void)
 {
     if (p_GK_API_ISP_QueryExposureInfo(VI_PIPE_ID, &exposure))
-        return;
+        return 1;
     struct line line = { .length = 0 };
-    add_text(&line, "  ");
-    add_text(&line, label);
-    add_field(&line, ": luma ", exposure.u8AveLum);
+    add_field(&line, "  ae: luma ", exposure.u8AveLum);
     add_text(&line, ", histogram error ");
     add_signed(&line, exposure.s16HistError);
     add_field(&line, ", exposure ", exposure.u32Exposure);
@@ -800,19 +810,26 @@ static void print_exposure(const char *label)
     add_field(&line, ", fps ", exposure.u32Fps);
     add_field(&line, ", stable after ", exposure.u32FirstStableTime);
     finish(&line, 1);
+    return 0;
 }
 
 static void picture_path(struct line *path, int index)
 {
     path->length = 0;
     add_text(path, prefix);
-    if (index) {
-        add_text(path, "-");
-        add_number(path, (unsigned long)index, 10, 0);
+    if (preview_seconds)
+        add_text(path, index ? ".tmp" : ".frame");
+    else {
+        if (index) {
+            add_text(path, "-");
+            add_number(path, (unsigned long)index, 10, 0);
+        }
+        add_text(path, ".jpg");
     }
-    add_text(path, ".jpg");
     path->text[path->length] = 0;
 }
+
+#include "preview.c"
 
 static int write_picture(int index, VENC_STREAM_S *stream)
 {
@@ -822,8 +839,16 @@ static int write_picture(int index, VENC_STREAM_S *stream)
     if (fd < 0)
         return 1;
     unsigned long bytes = 0;
+    if (preview_seconds && write_timestamp(fd)) {
+        syscall(__NR_close, fd);
+        return 1;
+    }
     for (GK_U32 i = 0; i < stream->u32PackCount; ++i) {
         VENC_PACK_S *pack = &stream->pstPack[i];
+        if (!pack->pu8Addr || pack->u32Offset > pack->u32Len) {
+            syscall(__NR_close, fd);
+            return 1;
+        }
         GK_U32 length = pack->u32Len - pack->u32Offset;
         if (syscall(__NR_write, fd, pack->pu8Addr + pack->u32Offset, length) != (long)length) {
             syscall(__NR_close, fd);
@@ -831,20 +856,30 @@ static int write_picture(int index, VENC_STREAM_S *stream)
         }
         bytes += length;
     }
-    syscall(__NR_close, fd);
+    if (syscall(__NR_close, fd) || !bytes)
+        return 1;
+    if (ir_path) {
+        struct line final;
+        picture_path(&final, 0);
+        if (syscall(__NR_rename, path.text, final.text))
+            return 1;
+        if (preview_seconds)
+            return 0;
+        step("kept picture", index);
+    }
     struct line line = { .length = 0 };
     add_time(&line);
     add_field(&line, "picture ", (unsigned long)index);
     add_field(&line, ": ", bytes);
-    add_text(&line, " bytes in ");
-    add_text(&line, path.text);
+    add_text(&line, " bytes");
     finish(&line, 1);
     return 0;
 }
 
 static int capture(void)
 {
-    VENC_RECV_PIC_PARAM_S receive = { .s32RecvPicNum = pictures };
+    unsigned long preview_start = 0;
+    VENC_RECV_PIC_PARAM_S receive = { .s32RecvPicNum = preview_seconds ? -1 : pictures };
     long result = p_GK_API_VENC_StartRecvFrame(VENC_CHANNEL, &receive);
     if (result) {
         step("start receiving", result);
@@ -852,7 +887,7 @@ static int capture(void)
     }
     struct pollfd32 wait = { .fd = p_GK_API_VENC_GetFd(VENC_CHANNEL), .events = POLLIN };
     static VENC_PACK_S packs[MAX_PACKS];
-    for (int index = 1; index <= pictures; ++index) {
+    for (int index = 1; index <= pictures || preview_start; ++index) {
         wait.revents = 0;
         if (syscall(__NR_poll, &wait, 1, PICTURE_TIMEOUT_MS) <= 0) {
             step("picture timeout", index);
@@ -872,20 +907,37 @@ static int capture(void)
             step("get picture", result);
             return 1;
         }
-        int failed = write_picture(index, &stream);
-        p_GK_API_VENC_ReleaseStream(VENC_CHANNEL, &stream);
-        print_exposure("ae");
-        if (failed) {
-            step("write picture", -1);
+        int keep = 1;
+        if (!preview_start) {
+            int error = read_exposure();
+            if (ir_path)
+                keep = error ? -1 : choose(index);
+        }
+        int failed = keep < 0 || (keep && write_picture(index, &stream));
+        result = p_GK_API_VENC_ReleaseStream(VENC_CHANNEL, &stream);
+        if (failed || result) {
+            step("capture picture", result ? result : -1);
             return 1;
         }
-        if (ir_path && choose(index)) {
-            struct line kept, final;
-            picture_path(&kept, index);
-            picture_path(&final, 0);
-            result = syscall(__NR_rename, kept.text, final.text);
-            step("kept picture", result ? result : index);
-            return result != 0;
+        if (!preview_seconds) {
+            if (ir_path && keep)
+                return 0;
+            continue;
+        }
+        /* Set up the panel behind a dark backlight while IR/exposure changes take effect. */
+        if (index == FIRST_READING && start_lcd())
+            return 1;
+        if (keep && !preview_start) {
+            preview_start = boot_ms();
+            step("preview ready", index);
+            say(1, "PREVIEW_READY", "");
+            follow_exposure();
+            slow_jpeg();
+        }
+        if (syscall(__NR_access, "preview.stop", 0) == 0 ||
+            (preview_start && boot_ms() - preview_start >= (unsigned long)preview_seconds * 1000)) {
+            step("preview frames", index);
+            return 0;
         }
     }
     /* The line for -e on the next run. */
@@ -908,6 +960,7 @@ static void tear_down(int isp_running, unsigned long isp)
     MPP_CHN_S vpss_in = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = 0 };
     MPP_CHN_S vpss_out = { .enModId = MOD_ID_VPSS, .s32DevId = VPSS_GROUP, .s32ChnId = vpss_channel };
     MPP_CHN_S venc = { .enModId = MOD_ID_VENC, .s32DevId = 0, .s32ChnId = VENC_CHANNEL };
+    stop_lcd();
     p_GK_API_VENC_StopRecvFrame(VENC_CHANNEL);
     p_GK_API_SYS_UnBind(&vpss_out, &venc);
     p_GK_API_VENC_DestroyChn(VENC_CHANNEL);
@@ -959,6 +1012,10 @@ static int parse_arguments(int count, char **arguments)
         if (!value || flag[0] != '-' || !flag[1] || flag[2])
             return 1;
         switch (flag[1]) {
+        case 'l':
+            if (parse_number(value, 1, 36, &preview_seconds))
+                return 1;
+            break;
         case 'n':
             if (parse_number(value, 1, MAX_PICTURES, &pictures))
                 return 1;
@@ -980,6 +1037,9 @@ static int parse_arguments(int count, char **arguments)
                 return 1;
             break;
         case 'o':
+            for (int i = 0; value[i]; ++i)
+                if (i >= 300)
+                    return 1;
             prefix = value;
             break;
         case 'e':
@@ -1014,9 +1074,10 @@ static int main(int count, char **arguments, char **environment)
 {
     (void)environment;
     started_ms = boot_ms();
-    if (parse_arguments(count, arguments)) {
+    if (parse_arguments(count, arguments) ||
+        (preview_seconds && (!ir_path || !scaled() || pictures <= FIRST_READING))) {
         say(2, "usage: first-snap [-n pictures] [-w width] [-h height] [-q quality] [-f fps] [-o prefix] ",
-            "[-e exposure-file] [-a ir-gpio-value-file]");
+            "[-e exposure-file] [-a ir-gpio-value-file] [-l preview-seconds]");
         return 2;
     }
     step("start", 0);

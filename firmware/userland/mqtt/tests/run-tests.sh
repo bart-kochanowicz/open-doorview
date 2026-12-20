@@ -1132,6 +1132,87 @@ for invalid in truncated oversized missing unclaimed; do
     kill_daemon
 done
 rm -f "$work/early/snapshot.jpg"
+echo '-- a button wake: the panel is live before Majestic starts'
+start_live_subscribers
+preview_frames() { # <time offset in ms> <number of pictures> <hex payload>
+    python3 - "$work/early" "$1" "$2" "$3" <<'PY'
+import os, struct, sys, time
+directory, offset, count, payload = sys.argv[1:]
+for i in range(int(count)):
+    # Match sys_now_ms exactly. On macOS time.monotonic() uses a different clock across suspend.
+    stamp = (time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1000000 + int(offset)) & 0xffffffff
+    with open(directory + "/preview.tmp", "wb") as f:
+        f.write(struct.pack("=I", stamp) + bytes.fromhex(payload))
+    os.replace(directory + "/preview.tmp", directory + "/preview.frame")
+    if i + 1 < int(count):
+        time.sleep(0.1)
+PY
+}
+preview_hex=ffd86c6364ffd9
+for reason in key wifikey; do
+    PIR_REASON=$reason start_pir_daemon 'snapshot_delay_ms=300\nlive=1\nlive_interval_ms=300'
+    check "$reason starts the PIR normally" wait_for "$work/daemon-pir.log" 'PIR is on' 6
+    check "$reason alone causes no motion snapshot" test "$(snap_total_lines)" = 0
+    : > "$work/live.log"
+    : > "$work/mj/reqs"
+    preview_frames 0 1 "$preview_hex"
+    check 'the initial local picture exists' test -s "$work/early/preview.frame"
+    preview_frames 0 40 "$preview_hex" &
+    writer=$!
+    ha_pub doorview/front-door-camera/live/set ON
+    check 'the remote view receives the local preview' wait_live 2 4
+    check 'the timestamp does not reach live subscribers' test "$(tail -n 1 "$work/live.log" | cut -d'|' -f3)" = "$preview_hex"
+    pir_line 01
+    check 'a PIR alarm during the preview still gets a snapshot' wait_snap 1 4
+    check 'the snapshot has only the JPEG' test "$(last_snap_hex)" = "$preview_hex"
+    check 'a fresh preview needs no HTTP request' test ! -s "$work/mj/reqs"
+    wait "$writer"
+    check 'a stale preview falls back to Majestic without another ON' wait_for "$work/mj/reqs" 'GET /image.jpg' 5
+    check 'the daemon stays healthy' kill -0 "$daemon_pid"
+    kill_daemon
+    rm -f "$work/early/preview.frame"
+done
+for invalid in future truncated old poweron; do
+    reason=key
+    offset=0
+    payload=$preview_hex
+    case "$invalid" in
+        future) offset=60000 ;;
+        truncated) payload=ffd86c6364 ;;
+        old) offset=-4000 ;;
+        poweron) reason=poweron ;;
+    esac
+    PIR_REASON=$reason start_pir_daemon 'live=1\nlive_interval_ms=300'
+    check "$invalid starts the daemon" wait_for "$work/daemon-pir.log" 'PIR is on' 6
+    : > "$work/live.log"
+    preview_frames "$offset" 12 "$payload" &
+    writer=$!
+    sleep_s 0.2
+    ha_pub doorview/front-door-camera/live/set ON
+    check "$invalid gives a live picture" wait_live 2 4
+    check "$invalid cannot replace a live image" test "$(head -n 1 "$work/live.log" | cut -d'|' -f3)" = "$(cat "$work/mj/img.hex")"
+    wait "$writer"
+    kill_daemon
+done
+stop_live_subscribers
+PIR_REASON=key start_pir_daemon 'snapshot_delay_ms=0'
+check 'the daemon listens for PIR events' wait_for "$work/daemon-pir.log" 'PIR is on' 6
+preview_frames 0 1 "$preview_hex"
+pir_line 01
+check 'motion also has an HTTP fallback' wait_snap 1 5
+check 'a picture from before the event is not used' test "$(last_snap_hex)" = "$(cat "$work/mj/img.hex")"
+kill_daemon
+rm -f "$work/early/preview.frame"
+
+echo '-- the button preview also guards a short sleep interval'
+: > "$work/early/preview.running"
+start_sleep_daemon key "$work/kmsg-battery"
+sleep_s 14
+check_not 'the viewer holds the camera awake' sleeping
+rm -f "$work/early/preview.running"
+check 'the guard is released when preview ends' wait_sleep 8
+kill_daemon
+
 echo '-- a PIR wake-up: the picture first, then the PIR setup, even while Majestic is still starting'
 # Earlier sections may have started more than one stand-in; none may answer now.
 pkill -f "$work/fake-majestic.py" 2> /dev/null

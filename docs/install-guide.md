@@ -15,10 +15,14 @@ Read [Before you start](#before-you-start) completely. **Flashing replaces the f
 | 4 to 6. Sleep | The factory power cycle: the camera sleeps after 60 s without activity and wakes by the PIR, the power button or the front button; the coprocessor's own 5-minute timer is off | Installed on one unit; the unattended cycle ran many times on 2026-11-23 |
 | 7. PIR motion | The PIR is the motion source; Majestic's video motion detector off | Installed on one unit |
 | 8 to 10. Fast start | A leaner `rcS`, no audio modules, the daemon right after the Wi-Fi link: Majestic 6.1 s and the broker 5.6 s after the U-Boot banner | Installed on one unit; measured on 2026-11-23 |
-| 11. Wake preview | The LCD preview after a front-button wake-up | Installed on one unit; **not checked yet** |
+| 11. Wake preview | The LCD preview after a front-button wake-up | Works on one unit (2026-12-19) |
 | 12. PIR high | The factory app's highest PIR sensitivity (5) | Installed on one unit; every walk into the picture was seen |
 | 13. Night picture | The wake-up picture waits for night mode in the dark | Installed on one unit; an IR-lit picture after a real wake-up in the dark |
 | 14. Wake-up from the network | A server wakes the sleeping camera (live view on demand) | Installed on one unit on 2026-11-24; see [waking from the network](remote-wake.md) |
+| 15. Early PIR picture | Capture before Majestic, with the LCD dark | Observed on one unit at 6.65 s from the U-Boot banner |
+| 16. SSH on demand | Key-only access after a network wake | Installed on one unit |
+| 17. Button preview | Show the picture without waiting for the network | Observed on one unit at about 10 s from the banner |
+| 18. Fast camera startup | Direct preview and earlier PIR capture | [Installed on one unit](log.md#stage-18-installation-2026-12-20). Button picture at about 6.6 s from the banner (observed once). PIR picture at about 6.1 s (observed once). |
 
 One camera was used throughout. Other units, batches or firmware revisions are untested. See [known limits](known-limits.md) before relying on any of it.
 
@@ -198,7 +202,7 @@ Rollback: upload the same package again and run `sh rollback.sh` from it. It res
 
 ## Optional stages
 
-Steps 9 to 18 install stages 4 to 13, in this order: each installer pins the exact files the stage before it left, and refuses anything else. Back up the overlay before each one (step 5).
+Steps 9 to 23 install stages 4 to 18 in order. Each installer checks that its prerequisites match the tested files. Back up the overlay before each one (step 5).
 
 ## Step 9 (optional). Stage 4: drivers for the factory power cycle
 
@@ -299,7 +303,7 @@ Also changed by hand on the unit (2026-11-23): the kernel parameters in the U-Bo
 
 ## Step 16 (optional). Stage 11: the preview after a front-button wake-up
 
-**Not run on a camera yet.** The press of the front button that wakes a sleeping camera is consumed by the coprocessor and never reaches the button listener, so no preview starts. Stage 11 (`stage11-wake-preview`) replaces `/etc/init.d/S96doorview-lcd`: when the wake-up reason is `wifikey` (the front button, observed) or `key`, it waits until Majestic gives a picture (at most 20 s), starts the LCD service and runs the preview once; any other start keeps the 20 s delay and waits for a press as before. The old hook is kept as `/etc/doorview/S96doorview-lcd.before-wake`.
+The press of the front button that wakes a sleeping camera is consumed by the coprocessor and never reaches the button listener, so no preview starts. Stage 11 (`stage11-wake-preview`) replaces `/etc/init.d/S96doorview-lcd`: when the wake-up reason is `wifikey` (the front button, observed) or `key`, it waits until Majestic gives a picture (at most 20 s), starts the LCD service and runs the preview once; any other start keeps the 20 s delay and waits for a press as before. The old hook is kept as `/etc/doorview/S96doorview-lcd.before-wake`.
 
 ```sh
 tools/package.sh stage11-wake-preview
@@ -380,6 +384,34 @@ ssh -i ~/.ssh/<your key> -o ControlMaster=auto -o ControlPath=~/.ssh/doorview-%C
 ```
 
 Compare the fingerprint the first time. More commands and file transfers (`ssh ... 'cat > /tmp/file' < file`) with the same options share that connection. It takes a few tries until about 17 s after the wake-up (observed). This does not help if the camera no longer boots: that still needs the UART or the SPI programmer.
+
+## Step 22 (optional). Stage 17: light and a faster preview after a press that wakes the camera
+
+Stage 17 (`stage17-button-light`) replaces `/etc/init.d/rcS`, `/etc/init.d/S96doorview-lcd` and three files in `/etc/doorview-lcd/` (`service`, `live-30.sh`, `vo-live-30`). After a press of the front button that wakes the camera the LCD lights up (black) about 4.7 s after the U-Boot banner, and the preview no longer waits for the Wi-Fi link; after any other wake-up the LCD stays dark. Needs stages 11, 15 and 16. How it works: [LCD and button](lcd-and-button.md#the-start-after-a-press-that-wakes-the-camera-stage-17). **Observed on the unit (2026-12-20):** the picture after one press, about 10 s after the banner ([details](log.md#light-and-preview-after-a-press-that-wakes-the-camera-2026-12-20)).
+
+```sh
+tools/package.sh stage17-button-light
+python3 tools/upload-archive.py build/packages/stage17-button-light.tar.gz "$DOORVIEW_PW"
+# on the camera:
+cd /tmp/doorview-upload && sh install.sh .       # prints BUTTON_LIGHT_INSTALLED
+```
+
+## Step 23 (optional). Stage 18 experimental fast camera startup
+
+Requires the exact stage 17 files, GK7202V300 with GC2053, and the checked OpenIPC drivers. The stage changes only the overlay. Keep the existing kernel. The [RAM tests](log.md#early-video-and-direct-preview-2026-12-20) did not exercise a cold start or light the panel.
+
+```sh
+tools/package.sh stage18-fast-camera
+python3 tools/upload-archive.py build/packages/stage18-fast-camera.tar.gz "$DOORVIEW_PW"
+# On the camera, read-only
+cd /tmp/doorview-upload && sh install.sh . --check
+```
+
+Expect `FAST_CAMERA_READY` and at least 112 KiB free on the overlay. The check cannot prove the overlay supports hard links. The installer creates the backup links in `/etc/doorview/before-fast` before replacing any file.
+
+Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) before each write and obtain the owner's approval immediately before it. In the uploaded directory, `sh install.sh .` installs the package and `sh rollback.sh` restores stage 17. Wait for normal sleep. Test a cold PIR wake and a separate single press. Check the first picture, the backlight, the return of Majestic and normal sleep. The logs in `/tmp/doorview-early` and `/tmp/doorview-camera.log` disappear at power-off.
+
+On the UART, check `kept picture` in `/tmp/doorview-early/frames.log` for PIR or `VO_DISPLAYED`, `PANEL_ENABLED` and the restore status in `/tmp/doorview-early/capture.log` for the button. The first number on a picture line and the value after `VO_DISPLAYED` are seconds since Linux started. Add the measured gap between the U-Boot banner and Linux time zero for a cold timing. Confirm that the panel actually shows the scene.
 
 ## Verification checklist
 
