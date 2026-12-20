@@ -33,13 +33,13 @@ The panel data pads are 12 registers in the VIO I/O block at `0x112c0000`. Facto
 3. On a press it runs `live-30.sh`, which holds a lock so a second press cannot start a second preview, switches the pin mux (above), starts `vo-live-30`, checks `/proc/umap/vo` shows frames received and displayed, and only then raises the backlight (GPIO 13; stage 17 checks every 0.1 s instead of every second). After about 30 s it lowers the backlight and restores the pin mux.
 4. `vo-live-30` (`firmware/userland/lcd/vo-live-30.c`) takes **VPSS channel 2** (the camera's spare scaler output, 480 × 272 NV21 at about 5 fps; channel 0 rejects the LCD size because the online-mode scaler requires the input size), copies each frame into a private VO buffer pool and releases the VPSS frame at once, so the RTSP pipeline keeps running. It only touches that channel and the VO unit.
 
-OpenIPC's board driver (`open_sys_config.ko`) raises GPIO 13 during boot for an amplifier this board uses as its backlight, so the screen used to light on every start, PIR included. Stage 15 runs [lcd-off-at-boot.sh](../firmware/stage15-early-snapshot/payload/etc/doorview/lcd-off-at-boot.sh) just before `S70vendor`: it checks the module's hash, clears the bit in a RAM copy and loads that. If a check fails, the normal module loads. Only the button raises the backlight then. See the [camera observations](log.md#pir-backlight-and-early-ir-2026-12-19).
+OpenIPC's board driver (`open_sys_config.ko`) raises GPIO 13 during boot for an amplifier this board uses as its backlight, so the screen used to light on every start, PIR included. Stage 15 runs [lcd-off-at-boot.sh](../firmware/stage15-early-snapshot/payload/etc/doorview/lcd-off-at-boot.sh) just before `S70vendor`: it checks the module's hash, clears the bit in a RAM copy and loads that. If a check fails, the normal module loads. Only the button raises the backlight then.
 
 ### The start after a press that wakes the camera (stage 17)
 
 1. For the reasons `wifikey` and `key` the boot script skips `lcd-off-at-boot.sh`. The vendor driver then lights the (black) LCD about 4.7 s after the U-Boot banner, as a sign that the press worked. This is not earlier because the reason is only known once the coprocessor driver has started under Linux.
 2. The LCD hook starts right after Majestic, before and independent of the network.
-3. The preview turns the backlight off while the video output starts, because the panel shows green until the first frames, and on again with the picture: about 10 s after the banner.
+3. The preview turns the backlight off while the video output starts, because the panel shows green until the first frames (a black background colour in the video output does not change that), and on again with the picture: about 10 s after the banner.
 4. The video frames can start later than Majestic's first HTTP answer. `vo-live-30` waits 2 s for a frame instead of 0.45 s, and the hook tries a preview that showed nothing up to 8 times.
 5. Whatever fails, the hook turns the backlight off at the end (`service dark`), unless another preview is running.
 

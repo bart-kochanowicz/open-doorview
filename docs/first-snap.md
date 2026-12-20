@@ -1,10 +1,19 @@
 # A faster first picture: `first-snap`
 
-**Observed on one unit (2026-12-19).** [Stage 15](install-guide.md) runs this program at a PIR wake-up, before Majestic, and the MQTT daemon publishes its picture. In the last cold wake-up the picture was taken about 6.65 s after the U-Boot banner and was in Home Assistant at 8.55 s, [sharp and evenly lit at night](log.md#a-usable-early-picture-at-night-2026-12-19), but the person had already walked past. A warm start takes 183 to 192 ms to the first 1080p JPEG. [Stage 18](#stage-18) takes the picture at about 6.1 s, and at about 5.5 s with the [experimental kernel](building.md#experimental-kernel) (one wake each).
+[Stages 15 and 18](install-guide.md) run this program at a PIR wake-up, before Majestic, and the MQTT daemon publishes its picture. Measured from the U-Boot banner on one unit, one wake-up each:
+
+| | Picture taken | In Home Assistant |
+|---|---|---|
+| Majestic, without this program | | 10.2 s |
+| stage 15 | 6.65 s | 8.55 s |
+| stage 18 | 6.1 s | 7.9 s |
+| stage 18 and the [experimental kernel](building.md#experimental-kernel) | 5.5 s | 7.4 s |
+
+A warm start of the program takes 183 to 192 ms to the first 1080p JPEG.
 
 ## The question
 
-After a PIR wake-up the snapshot is the slowest step that is still ours to change. Majestic needs about 3 s from its start to the first picture at a cold start, and 1.33 s at a warm restart. Its resolution, slow shutter and frame rate change that by at most 0.12 s (observed on the unit, see [known limits](known-limits.md)). Majestic also starts things the camera does not need for that picture: its HTTP server, the stream encoders and the configuration parser. The difference between a cold start and a warm restart suggests that the vendor pipeline's first set-up costs most of the time, not Majestic itself. That is an assumption until it has been measured. `first-snap` measures it.
+After a PIR wake-up the snapshot is the slowest step that is still ours to change. Majestic needs about 3 s from its start to the first picture at a cold start, and 1.33 s at a warm restart. Its resolution, slow shutter and frame rate change that by at most 0.12 s (observed on the unit, see [known limits](known-limits.md)). Majestic also starts things the camera does not need for that picture: its HTTP server, the stream encoders and the configuration parser. The difference between a cold start and a warm restart suggests that the vendor pipeline's first set-up costs most of the time, not Majestic itself. That is an assumption.
 
 ## What the program does
 
@@ -24,7 +33,7 @@ Without `-a` it writes the first N pictures to `/tmp/first-snap-<n>.jpg`. For ev
 Each picture has a time. Its exposure values show from which frame on the picture is usable (the automatic exposure starts from a default and needs some frames to settle). Together the two give the answer.
 
 - **Sources of the parameters.** The pipeline order and the structure fields follow OpenIPC's divinus streamer (MIT licence, its `hal/hisi/v4_hal.c` for the Hi3516EV200 family, which includes GK7205V200 and GK7202V300). The sensor values come from `/etc/sensors/gc2053_i2c_1080p.ini` in the OpenIPC root file system on the camera: two MIPI lanes (0 and 2), RAW10, 1920 × 1080 and RGGB. The sensor sits on I2C bus 0, which is also the sensor library's default bus.
-- **Headers and libraries.** The headers are those of `OpenIPC/openhisilicon` at the pinned commit. The vendor libraries are linked as load-time dependencies, as Majestic links them (`readelf -d` of Majestic: `libgk_api`, `libgk_isp`, `libgk_ae`, `libgk_awb`, the audio libraries `libupvqe`, `libdnvqe` and `libvoice_engine`, `libldci`, `libdehaze`, `libdrc`, `libir_auto` and `libsecurec`); only the sensor library is opened with `dlopen`. Three uClibc symbols they use come from the compatibility library of stage 2, so the program runs with `LD_LIBRARY_PATH=/etc/doorview-lcd`. That library is linked **after** the vendor libraries, so that `libsecurec`'s `snprintf_s` and its other `_s` functions win, as in Majestic (see [the cause of the crash](#the-cause-of-the-crash-2026-12-10)); the program refuses to start if they do not. The vendor libraries are not in the repository.
+- **Headers and libraries.** The headers are those of `OpenIPC/openhisilicon` at the pinned commit. The vendor libraries are linked as load-time dependencies, as Majestic links them (`readelf -d` of Majestic: `libgk_api`, `libgk_isp`, `libgk_ae`, `libgk_awb`, the audio libraries `libupvqe`, `libdnvqe` and `libvoice_engine`, `libldci`, `libdehaze`, `libdrc`, `libir_auto` and `libsecurec`); only the sensor library is opened with `dlopen`. Three uClibc symbols they use come from the compatibility library of stage 2, so the program runs with `LD_LIBRARY_PATH=/etc/doorview-lcd`. That library is linked **after** the vendor libraries, so that `libsecurec`'s `snprintf_s` and its other `_s` functions win, as in Majestic (see [the link order](#the-link-order-of-the-vendor-libraries)); the program refuses to start if they do not. The vendor libraries are not in the repository.
 - **Image tuning.** The noise profile `/etc/sensors/iq/gc2053.ini` is **not** loaded, so the pictures use the sensor library's default tuning. They can be noisier at night than Majestic's.
 - **Initial exposure.** `-e <file>` hands the last exposure (the `state:` line of an earlier run) to the sensor library's `pfnSetInit` before the ISP starts. The automatic exposure can then start near the right value instead of from its default. The GC2053 library used the supplied exposure in one warm test. Pass only the seven numbers after the label.
 
@@ -48,27 +57,16 @@ This writes nothing to flash and needs no installer.
 5. Copy one or two pictures back to look at them. Then run it again with `-e` and a file containing only the seven numbers after `state:`.
 6. Start Majestic again (`/etc/init.d/S95majestic start`) and verify that it serves a JPEG. Remove `/tmp/doorview-stay-awake` if you created it.
 
-What this measures is a **warm** start: Majestic has already set up the sensor and the vendor modules once since the boot. Compare it with Majestic's 1.33 s at a warm restart. A **cold** measurement means Majestic must not start at boot, which needs a changed start-up script on the overlay. That is a flash write and needs the owner's approval first. The temporary PIR test ran after `S70vendor` and before `S95majestic`. The network started in parallel.
+What this measures is a **warm** start: Majestic has already set up the sensor and the vendor modules once since the boot. Compare it with Majestic's 1.33 s at a warm restart. A **cold** measurement means Majestic must not start at boot, which needs a changed start-up script on the overlay. That is a flash write.
 
-## First runs on the unit (2026-11-23)
+## The link order of the vendor libraries
 
-Observed, warm (Majestic stopped with `killall`), from `/tmp`, nothing written to flash:
+Two things crash or stop the program if they are changed:
 
-1. Opening the vendor libraries one by one with `dlopen` fails: musl reports unresolved symbols (`__fgetc_unlocked` in `libsecurec`, `AUDIO_UPVQE_Destroy` in `libgk_api`, `IO_READ16` in `libdehaze`). The libraries need each other in a cycle (`libgk_isp` and dehaze/drc/ldci) through relocations that musl does not defer. Linking them as load-time dependencies, as Majestic does, fixes this.
-2. `GK_API_SYS_Exit`, `GK_API_VB_Exit`, `GK_API_VB_SetConfig` and `GK_API_VB_Init` return 0; **`GK_API_SYS_Init` then crashes** with a NULL dereference (fault address `0x10`) inside musl's `vfprintf`, called from code in the dynamic linker. Moving the program's own output off musl's stdio (it writes with `write(2)` now) and defining `printf`, `puts` and `fprintf` as Majestic does (Majestic exports its own `printf`, `puts` and `mmap`) did not change it.
+- **Link the vendor libraries as load-time dependencies, not with `dlopen`.** They need each other in a cycle through relocations that musl does not defer, so `dlopen` fails with unresolved symbols (`__fgetc_unlocked`, `AUDIO_UPVQE_Destroy`, `IO_READ16`).
+- **Link `libuclibc-compat.so` last.** `GK_API_SYS_Init` ends in `MPI_AENC_VoiceInit`, which calls securec's `snprintf_s(dest, destMax, count, format, ...)` with `count` = 16. The compatibility library defines a C11 `snprintf_s(dest, size, format, ...)`. If it is linked first, `vsnprintf` reads its format at address 16 and the program crashes inside `vfprintf` (fault address `0x10`). Majestic does not load the compatibility library.
 
-Majestic started again normally after every run.
-
-## The cause of the crash (2026-12-10)
-
-From the disassembly of the vendor libraries in the OpenIPC image that was flashed (`libgk_api.so`, `libsecurec.so`) and of the stage 2 compatibility library, and reproduced under ARM emulation (`qemu-user` through Docker, the OpenIPC root file system as the container image): a small program that calls `MPI_AENC_VoiceInit` directly segfaults when it links the compatibility library first and returns 0 when it links it last. The fixed build subsequently passed system initialization on the unit.
-
-- `GK_API_SYS_Init` is `MPI_SYS_Init`. After the system ioctls it calls `MPI_AUDIO_Init`, which calls `MPI_AENC_Init` and then `MPI_AENC_VoiceInit`. That function builds names with Huawei securec's `snprintf_s(dest, destMax, count, format, ...)`, with `count` = 16.
-- `libuclibc-compat.so` (stage 2) also defines `snprintf_s`, but with the C11 arguments `(dest, size, format, ...)`, and passes its third argument to `vsnprintf` as the format.
-- The build linked the compatibility library **before** the vendor libraries, so musl bound the vendor libraries' `snprintf_s` to it. `vsnprintf` then read its format at address 16: the crash at `0x10` inside `vfprintf`, called from musl's `libc.so` (which is also the dynamic linker). Defining `printf` or `fprintf` could not change that, which matches what was observed.
-- Majestic does not load the compatibility library: it defines `__fgetc_unlocked`, `_stdlib_mb_cur_max`, `__ctype_b`, `mmap`, `printf` and `puts` itself, so its vendor libraries get `libsecurec`'s `snprintf_s`.
-
-The fix: `tools/build-in-container.sh` links the compatibility library after the vendor libraries. In addition `first-snap` checks at its start that `snprintf_s`, `memcpy_s`, `memmove_s`, `memset_s` and `strncpy_s` resolve to `libsecurec` and stops with a message if not. Under emulation the fixed build passes that check and stops at the first device it opens (there is no `/dev/sys`); a build with the old order stops at the check.
+`tools/build-in-container.sh` links in the right order. In addition `first-snap` checks at its start that `snprintf_s`, `memcpy_s`, `memmove_s`, `memset_s` and `strncpy_s` resolve to `libsecurec` and stops with a message if not.
 
 ## Risks
 
@@ -93,7 +91,14 @@ The PIR path only writes the selected JPEG. At an initial luma of zero the progr
 ## What is left to gain
 
 - **Bright scenes** need one to three corrections of about 0.23 s each. Starting nearer to daylight would need to know the time of day or the last exposure, and the camera keeps neither while it sleeps.
-- **Sending** takes about 1 s, and about 2.4 s pass before the kernel clock starts.
+- **Sending** takes about 1 s, and about 2.4 s pass before the kernel clock starts (1.6 s with the experimental kernel).
 - **Noise:** the pictures use the sensor library's default tuning.
 
-The measurements behind the exposure are in the [work log](log.md#a-usable-early-picture-at-night-2026-12-19).
+## What the exposure values are based on
+
+Measured on one unit:
+
+- The automatic exposure raises the gain by at most about a fifth per picture. Setting its speed to 255 or its interval to 1 did not make it clearly faster, so the program sets the exposure itself.
+- Switching the IR LEDs on shows in the ISP's reading 3 pictures later, a new exposure 7 pictures later.
+- With the LEDs on, 15 ms at a gain of 53 gives a usable picture from the first frame. 33 ms at a gain of 13 is still rising at picture 14.
+- 960 × 540 at quality 55 gives about 30 to 55 KB and takes about 1.1 s to send; a 111 KB picture took 2.9 s.

@@ -63,6 +63,12 @@ Every installer prints nothing and exits non-zero when it refuses. Run it as `sh
 
 A failure after the first file is written rolls the tree back by itself. If the camera loses power during an install, check `/etc/doorview`, `/etc/init.d` and the hidden `.wifi-install.*`, `.mqtt-install.*` and `.restore.*` files, restore from your overlay backup if anything is unclear, and re-run.
 
+## The camera sleeps or restarts during work on the UART
+
+- Create `/tmp/doorview-stay-awake` first. It is lost when the camera restarts.
+- Keep transfers over the UART small. Twice, during a transfer of about 1 MB, the camera stopped answering and was asleep afterwards (cause unknown). SSH (stage 16) is faster and did not show this.
+- A sleeping camera sometimes starts with the reason `wifikey` just when the serial port is opened (seen twice, cause not tested).
+
 ## Reading a failed upload
 
 `upload-archive.py` verifies the archive's SHA-256 on the camera before unpacking it. A timeout usually means the console was busy (another reader on the serial port: only one program may use it at a time) or the login prompt did not match. Check the serial device and that no terminal program is attached.

@@ -25,7 +25,7 @@ Developed and tested on **one** RH-PD10 (Goke GK7202V300, 8 MiB SPI NOR, GC2053 
 | SSH without a cable (stage 16) | starts only after a wake-up from the network, public keys only; a login and a file transfer from another network work |
 | Battery, USB and button as MQTT/Home Assistant entities | works (stage 3 and later); while the camera sleeps they are unavailable, the homelab keeps the last battery reading |
 
-What is **not** done or not known (battery life in sleep mode, battery scale, PIR range, audio, DHCP, reconnect and more) is in [known limits](docs/known-limits.md), and the dated observations behind every claim are in the [work log](docs/log.md). Please read the known limits before you flash.
+What is **not** done or not known (battery life in sleep mode, battery scale, PIR range, audio, DHCP, reconnect and more) is in [known limits](docs/known-limits.md); the measurements are in the topic pages. Please read the known limits before you flash.
 
 ## Start here
 
@@ -38,7 +38,7 @@ What is **not** done or not known (battery life in sleep mode, battery scale, PI
 
 | Path | Contents |
 |---|---|
-| `docs/` | install guide, hardware notes, procedures, known limits, work log |
+| `docs/` | install guide, hardware notes, procedures, known limits |
 | `firmware/stage1-wifi`, `stage2-lcd`, `stage3-mqtt`, `stage4-sleep`, `stage5-sleep-daemon`, `stage6-wake-timer`, `stage7-pir-motion`, `stage8-fast-boot`, `stage9-lean`, `stage10-early-daemon`, `stage11-wake-preview`, `stage12-pir-high`, `stage13-night-wait`, `stage14-remote-wake`, `stage15-early-snapshot`, `stage16-ssh-on-demand`, `stage17-button-light`, `stage18-fast-camera`, `stage19-wifi-recover` | installable packages: installer, rollback, payload, tests ([overview](firmware/README.md)) |
 | `firmware/kernel/` | source of the SDIO/Wi-Fi kernel modules |
 | `firmware/userland/` | LCD and button programs, the MQTT daemon (split by topic in `mqtt/parts/`), the early capture program `first-snap` |

@@ -1,30 +1,15 @@
 # How the factory firmware saves power and detects people
 
-The factory firmware ran for weeks on one battery charge. OpenIPC with this repository's drivers ran for about 15 hours (2026-11-22, below). This page explains the difference from a reverse-engineering pass over the factory RTOS image (`p2pcam.bin`, loaded at `0x40000000`) and the coprocessor's own UART log. It also lists the coprocessor commands that would be needed to put the camera to sleep from Linux.
+The factory firmware ran for weeks on one battery charge. OpenIPC with this repository's drivers that never slept ran for 15 to 18 hours. This page explains the difference from a reverse-engineering pass over the factory RTOS image (`p2pcam.bin`, loaded at `0x40000000`) and the coprocessor's own UART log. It also lists the coprocessor commands; stages 4 to 14 use some of them to run the same power cycle from Linux.
 
 Evidence levels: **observed** (seen on the unit), **from the factory firmware** (read from the RTOS image or the factory UART logs, not exercised by us), **assumption** (inferred, not tested). Function names below are the factory firmware's own: they appear in its log strings and were used to name the functions in a Ghidra analysis. Addresses refer to the factory image as loaded. The image, the analysis database and the decompiled code are private and not in this repository.
 
 ## Summary
 
-- **The SoC is switched off most of the time.** The Wi-Fi/battery coprocessor (a Hi3861L, SDK `Hi3861LV100R001C00SPC032`, coprocessor firmware `3.2.23`; from its UART log) stays on. It keeps the Wi-Fi association and can keep a TCP connection to a server. It powers the SoC on for a PIR alarm, a button, a wake-up packet from the server, USB power or a timer. After the event the SoC asks to be switched off again. OpenIPC instead keeps the SoC, the sensor, the ISP and the encoder running all the time, so trimming Linux alone cannot reach weeks.
-- **The PIR sensor belongs to the coprocessor.** The SoC switches it on and sets its sensitivity with two commands. In the factory UART log (2026-11-17) the coprocessor reported `isEnablePir:0`: the PIR was off on this unit at that time.
+- **The SoC is switched off most of the time.** The Wi-Fi/battery coprocessor (a Hi3861L, SDK `Hi3861LV100R001C00SPC032`, coprocessor firmware `3.2.23`; from its UART log) stays on. It keeps the Wi-Fi association and can keep a TCP connection to a server. It powers the SoC on for a PIR alarm, a button, a wake-up packet from the server, USB power or a timer. After the event the SoC asks to be switched off again. Without the sleep stages OpenIPC keeps the SoC, the sensor, the ISP and the encoder running all the time.
+- **The PIR sensor belongs to the coprocessor.** The SoC switches it on and sets its sensitivity with two commands.
 - **Person detection ran on the camera.** HiSilicon's `hi_ivp` library is linked into the image, together with a model file (`/home/res_ivp/res_ivp_zip.bin`). After a PIR wake-up the firmware waits for its result, then either sends an alarm or goes back to sleep at once ("PIR NO HUMAN, SLEEP"). OpenIPC does not include this library.
-- **Everything needed for the power cycle can be sent over the link we already drive.** The commands are frames on the same SDIO control channel that the stage 3 driver already uses for the station commands. None of them has been sent yet.
-
-## Measured on 2026-11-22 (observed, Home Assistant history)
-
-| Time | Battery | Note |
-|---|---|---|
-| 13:41 | 100 | USB unplugged |
-| 15:40 | 85 | |
-| 17:40 | 74 | |
-| 19:29 | 64 | right after a restart |
-| 21:28 | 51 | |
-| 22:30 | 13 | one reading with the screen on after a button press; 51 again one minute later |
-| 22:33 | | USB connected again |
-| 23:27 | 88 | on USB, charging |
-
-The camera ran on battery for 8 h 50 min and lost about half of the reported value, so a full charge lasts about 15 to 18 hours. The jumps to 13 (screen on) and 88 (charging) show that the value follows the battery voltage (see the battery scale below).
+- **Everything needed for the power cycle can be sent over the link we already drive.** The commands are frames on the same SDIO control channel that the driver uses for the station commands.
 
 ## The coprocessor link
 
@@ -39,7 +24,7 @@ The SoC and the coprocessor exchange **messages** inside the SDIO control frames
 | 4 | 2 | offset of this fragment (little endian) |
 | 6 | 2 | 8 + payload length (little endian) |
 
-Messages longer than 450 payload bytes are split into fragments. In the stage 3 driver this header is bytes 32 to 39 of the SDIO frame (`send_station_request` builds `9a <op> 01 01`). The driver also copies the length into byte 28. Byte 20 to 23 of the SDIO frame carry a queue identifier: `0x20a0b003` for `0x9a`, and `0x20a0b002` for `0x8a` (from the RAM test of 2026-11-18).
+Messages longer than 450 payload bytes are split into fragments. In the stage 3 driver this header is bytes 32 to 39 of the SDIO frame (`send_station_request` builds `9a <op> 01 01`). The driver also copies the length into byte 28. Byte 20 to 23 of the SDIO frame carry a queue identifier: `0x20a0b003` for `0x9a`, and `0x20a0b002` for `0x8a` (observed).
 
 A synchronous request waits for a reply with the same channel and command + 1 (`PDT_SYSLINK_SendSyncCmdMsg`).
 
@@ -103,11 +88,11 @@ A synchronous request waits for a reply with the same channel and command + 1 (`
 | `0xa6` | tamper key | |
 | `0xb0` | standby notice (the factory handler only logs it) | |
 
-The stage 3 driver logs every `0x8a` message as `doorview_control: command=..`, so a PIR alarm would appear as `command=03` without any driver change. **Observed on 2026-11-23:** a PIR alarm arrives as `8a 03 01 01 00 00 09 00 <b>` with `b` = `01` at the start and `00` at the end of a movement, after `8a:78 01 00` (PIR on); `8a:78 00 00` stopped them.
+The stage 3 driver logs every `0x8a` message as `doorview_control: command=..`. **Observed:** a PIR alarm arrives as `8a 03 01 01 00 00 09 00 <b>` with `b` = `01` at the start and `00` at the end of a movement, after `8a:78 01 00` (PIR on); `8a:78 00 00` stopped them.
 
-## Why the RAM test of 2026-11-18 silenced the camera
+## Why `0x7e` silences the camera
 
-The test sent `8a:7e` with payload `01`. The factory firmware names this command `SET_HEARTBEAT`, and the coprocessor counts heartbeats from the SoC (`losHbCnt` in its log) and prints `mcu check los heatbeat`. **Assumption:** `01` switched on a watchdog that expects regular heartbeats from the SoC. The test module never sent them, so the coprocessor switched the SoC off, and only the power button brought it back. This fits what was observed: a silent UART and a camera that needed the button. In the factory boot log the coprocessor prints `HI_SYSLINK_MSG_S2M_SET_HEARTBEAT [0]!` right after the link comes up; whether `[0]` is the payload is not known. Do not send `0x7e` with a non-zero value.
+A test sent `8a:7e` with payload `01`. The factory firmware names this command `SET_HEARTBEAT`, and the coprocessor counts heartbeats from the SoC (`losHbCnt` in its log) and prints `mcu check los heatbeat`. **Assumption:** `01` switched on a watchdog that expects regular heartbeats from the SoC. The test module never sent them, so the coprocessor switched the SoC off, and only the power button brought it back. This fits what was observed: a silent UART and a camera that needed the button. In the factory boot log the coprocessor prints `HI_SYSLINK_MSG_S2M_SET_HEARTBEAT [0]!` right after the link comes up; whether `[0]` is the payload is not known. Do not send `0x7e` with a non-zero value.
 
 ## The wake-up reason
 
@@ -127,11 +112,11 @@ When the coprocessor powers the SoC on, the first exchange on the two wake-up GP
 | `wifikey` | 9 | Wi-Fi key (probably the front button, see `0xa5`) |
 | `tamperkey` | 10 | tamper key |
 
-**Gap in our driver:** `syslink_poll.c` accepts only `poweron`. Each of the other strings is shorter or longer than `poweron`, so the frame has another length and our driver would reject it. Then the link would not come up. Only `poweron` has ever been seen on the unit, because the SoC was never switched off.
+Stage 4 accepts every one of these strings. The stage 1 driver accepts only `poweron`. Observed on the unit: `pir`, `timer`, `poweron`, `wifi` and `wifikey` (the front button).
 
 ## The factory power cycle (from the factory firmware)
 
-1. **Wake-up.** The coprocessor powers the SoC and sends the reason. The factory U-Boot runs `quickstart` before the RTOS. The RTOS is HiSilicon's LiteOS quick-start design: besides `HI_PDT_QUICKSTART_InitOsDrv` it has `HI_PDT_QUICKSTART_InitMediaDrv`, `SAMPLE_QUICKSTART_InitMedia`, `QuickStart_SetMIPIReg` and `QuickStart_SetISPQuickStart` (in the VI start-up), `gc2053_GetQuickStartFlag` and a snapshot cache (`_cache_snapshot`, `los_get_cached_snapshot`); from the function names of the Ghidra analysis, 2026-12-10. This suggests that the sensor and the ISP are prepared before the application starts, which Linux on this SoC has no counterpart for (assumption). In the factory boot log the SoC asked for the wake-up reason **0.44 s after the coprocessor switched it on** (`poweron soc finished` at 0.794 s, first `FillBootInfo` at 1.236 s of coprocessor time).
+1. **Wake-up.** The coprocessor powers the SoC and sends the reason. The factory U-Boot runs `quickstart` before the RTOS. The RTOS is HiSilicon's LiteOS quick-start design: besides `HI_PDT_QUICKSTART_InitOsDrv` it has `HI_PDT_QUICKSTART_InitMediaDrv`, `SAMPLE_QUICKSTART_InitMedia`, `QuickStart_SetMIPIReg` and `QuickStart_SetISPQuickStart` (in the VI start-up), `gc2053_GetQuickStartFlag` and a snapshot cache (`_cache_snapshot`, `los_get_cached_snapshot`); from the function names. This suggests that the sensor and the ISP are prepared before the application starts, which Linux on this SoC has no counterpart for (assumption). In the factory boot log the SoC asked for the wake-up reason **0.44 s after the coprocessor switched it on** (`poweron soc finished` at 0.794 s, first `FillBootInfo` at 1.236 s of coprocessor time).
 2. **Detection** (`los_wakeup_check_record` at `0x400dd818`). For a PIR wake-up the firmware caches a snapshot, starts `hi_ivp` and polls every 100 ms until the detector has finished:
    - **person:** "PIR HUMAN ONLINE RECORD" (cloud alarm and recording) or "OFFLINE RECORD" (SD card);
    - **no person:** "PIR NO HUMAN, SLEEP" and a standby request at once;
@@ -151,7 +136,7 @@ When the coprocessor powers the SoC on, the first exchange on the two wake-up GP
 
 The factory firmware can be woken by its cloud while the SoC is off. Before standby, `HI_HAL_WIFI_STAStandby` (`0x40149138`) sends the authentication request (`9a:07`, through `HI_PDT_SYSTEM_SetKeepaliveAuth`), the wake-up pattern (`9a:2c`, `HAL_WIFI_SetNetPattern` at `0x40148c74`, taken from the Tuya SDK's "wakeup data"), the servers (`9a:30`, `HAL_WIFI_SetKeepAlive` at `0x40148e40`: the Tuya low-power server on port 443, an interval of 60 s, the SDK's keep-alive packet) and starts the keep-alive (`9a:05`); for the Tuya type it then answers the server's challenge (`9a:08`, `HI_PDT_SYSTEM_DoSvrKeepaliveAuth`). The firmware also handles the types "none", "ycc" and "tange", and its test shell has `wifi start keepalive`, which sends only `9a:2c` (empty), `9a:30` (a test server `192.168.3.104:5321`, 30 s, no packet) and `9a:05`.
 
-**Observed on 2026-11-24:** without authentication, with a server of our own, the coprocessor keeps the connection while the SoC is off and wakes it with the reason `wifi` on a 6-byte pattern. The payloads, the coprocessor's view from its log and the measurements are in [waking from the network](remote-wake.md). One correction to the layout read from this firmware: the coprocessor takes the pattern from the fourth of the four entries in `9a:2c`, which the factory firmware fills with the same pattern as the other three.
+**Observed:** without authentication, with a server of our own, the coprocessor keeps the connection while the SoC is off and wakes it with the reason `wifi` on a 6-byte pattern. The payloads, the coprocessor's view from its log and the measurements are in [waking from the network](remote-wake.md). One correction to the layout read from this firmware: the coprocessor takes the pattern from the fourth of the four entries in `9a:2c`, which the factory firmware fills with the same pattern as the other three.
 
 ## Battery scale (from the coprocessor log)
 
@@ -161,34 +146,16 @@ The coprocessor logs `capacity:<raw> min:458 lwo:475 percent:<n>` and, when the 
 
 The application calls the Tuya IPC SDK, which brings its own MQTT client, libuv, mbedTLS, P2P streaming and cloud storage. The calls from the product code are few and named: `tuya_ipc_init_sdk`, `tuya_ipc_start_sdk`, `tuyaHumanDetect`, `tuyaPirDetect`, `tuya_ipc_notify_with_event`, `tuya_ipc_notify_door_bell_press_generic`, and the standby gate `is_tuya_can_standby`. When the cloud does not answer, the firmware logs "SendOnlineNotice failed … standby now" and also has an offline path (`PIR … OFFLINE RECORD`). The power cycle itself (steps 1 to 4) has no cloud call apart from the optional keep-alive server.
 
-## Two ways forward
+## What the stages use
 
-**A. Linux with the factory power cycle (recommended).** We keep the drivers and add the missing parts:
+`syslink_poll` accepts every wake-up reason; the network driver sends the `8a` messages for the PIR, its sensitivity, the timer and the standby; the daemon decides when to sleep; person detection runs on a server from the snapshot. The wake-up from the network uses a keep-alive server of our own ([waking from the network](remote-wake.md)).
 
-1. `syslink_poll`: accept every reason string and record it, for example as a kernel log line that the daemon publishes.
-2. The network driver: send `8a` messages as well as `9a` (same header, other queue identifier).
-3. A standby request: `8a:77 07`, then `9a:03`, then the answer `8a:61 1` when `0xa0` arrives.
-4. PIR on (`8a:78`, `8a:79`). It should also produce `0x03` alarms while the SoC is awake, which is cheaper and more reliable than video motion detection.
-5. Person detection on the home server, from the snapshot that is already sent.
-
-The open questions:
-
-- How long the factory firmware takes from power-on to the first picture (never measured; the 0.44 s above is the SoC asking for the wake-up reason, not a picture). Linux takes about 10 s from the U-Boot banner to the picture in Home Assistant ([known limits](known-limits.md)).
-- The two early resets that every software reboot showed.
-- Whether the coprocessor behaves the same with our timing.
-
-A wake-up from Home Assistant needs our own keep-alive server instead of the cloud's; it works since stage 14 and the homelab relay (2026-11-24, [waking from the network](remote-wake.md)).
-
-**B. The factory image without the cloud.** We would keep the RTOS, the quick start and `hi_ivp`, and replace the Tuya calls with a small client for our broker. The power cycle and the detector would then be the original ones. The obstacles:
-
-- The factory flash has never been restored, and that would include the factory U-Boot.
-- On 2026-11-17 the factory firmware on this unit restarted every few seconds; the cause was never found (`findings.txt` of the first analysis, and the coprocessor log, which shows the SoC re-sending its settings every 11 s).
-- The patch would be binary surgery on a 7 MB image without symbols.
-- Every test would be a full flash write.
+The alternative, the factory image without its cloud, would keep the quick start and `hi_ivp`. It was not followed: the factory flash has never been restored, the patch would be binary surgery on a 7 MB image without symbols, and every test would be a full flash write.
 
 ## Not established
 
-- The detection range at each sensitivity level and the cool-down between alarms. The levels the app sends are 1, 3 and 5 (see the command table); on the unit, level 1 reacted only to a hand about 5 cm from the lens, level 3 to a person about 1 m away during a wake-up but not while awake, and level 5 to every walk into the picture while awake (2026-11-23). Values 2 and 4 are never sent by the factory firmware.
+- The detection range at each sensitivity level and the cool-down between alarms. On the unit level 1 reacted only to a hand about 5 cm from the lens, level 3 to a person about 1 m away during a wake-up but not while awake, and level 5 to every walk into the picture while awake. The factory firmware never sends 2 and 4.
 - The payloads of `0x65` and `0x7c`; the "wake line threshold" (one server, threshold 1, was observed).
-- How long the coprocessor waits for the `0x61` answer, and whether it keeps the Wi-Fi association during standby without a keep-alive (it did not after the power-button wake-up below; with a keep-alive it does, see [waking from the network](remote-wake.md)). The first part is settled: **observed on 2026-11-23** the coprocessor switches the SoC off after `8a:77 07`, `9a:03` and the `8a:61 01 00 00 00` answer, without any keep-alive (`9a:30`/`9a:2c`/`9a:05` were not sent); PIR and timer were off. The UART went silent, the MQTT connection timed out, and nothing woke the SoC for over a minute. It woke after the power button was pressed: the boot frame carried `poweron`, the boot was clean on the first attempt (none of the early-boot resets of a software reboot), Majestic started 11.4 s after the U-Boot banner, and **MQTT was back 33 s after it**, about 21 s after Majestic started, because after a power cycle the coprocessor had to connect to the access point again (our driver also waits 12 s between the station start and connect). Not tested: a wake-up by the PIR, the key or the timer (the shipped `syslink_poll` accepts only `poweron`), the battery current while asleep, and a sleep longer than a few minutes.
+- How long the coprocessor waits for the `0x61` answer. After a standby without a keep-alive and a wake-up by the power button the coprocessor had to join the access point again, and MQTT was back 33 s after the U-Boot banner; with a keep-alive it stays associated.
+- The time from power-on to the first picture of the factory firmware (the 0.44 s above is the wake-up reason, not a picture).
 - Whether the factory power-cycle order is the same on other coprocessor firmware versions (one unit, `3.2.23`).

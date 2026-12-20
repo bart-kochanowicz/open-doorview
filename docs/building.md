@@ -44,7 +44,11 @@ The installers check the hash of the files they replace. The chain is: stage 2 r
 
 Run `tools/build.sh` and then `tools/build-fast-kernel.sh`. The second command builds a separate `build/fast-kernel/experimental.uImage` for the observed 8 MiB NOR layout. It uses gzip inside the ARM zImage and appends the checked device tree. It compares all four rebuilt project modules with the stock-config builds and checks both CRCs, addresses, payload, DTB and erase-block boundary.
 
-This kernel omits USB data, Ethernet, network filesystems, NAND and UBI. The generic wireless stack and bridge are configured as modules and are not supplied. The camera uses its custom SDIO driver. Matching module builds and symbols do not establish full vendor ABI compatibility. One camera runs it since 2026-12-20 ([observations](log.md#experimental-kernel-on-the-camera-2026-12-20)). No stage installs it.
+This kernel omits USB data, Ethernet, network filesystems, NAND and UBI. The generic wireless stack and bridge are configured as modules and are not supplied. The camera uses its custom SDIO driver. Matching module builds and symbols do not establish full vendor ABI compatibility. No stage installs it: it is written by hand to the kernel partition (`/dev/mtd3`), after a full flash backup.
+
+Measured on one camera, from the U-Boot banner: the first line of Linux at 1.58 s instead of 2.44 s, the PIR picture at 5.5 s instead of 6.1 s, the button preview at 5.9 s instead of 6.6 s. Most of the gain is the decompression. The Wi-Fi handshake failed in one of its first ten starts and in none of the next 18; whether the kernel is the cause is not known (see [a start without the port handshake](wifi-companion.md#a-start-without-the-port-handshake)).
+
+**Trying a kernel from RAM** needs a module that copies the image above `mem=32M` and jumps to it, because the stock kernel has no `kexec`. It must also reset the interrupt controller and clear the vendor's "GIC initialised" flag at `0x12020130`; otherwise the new kernel gets no timer interrupt and stops in the RTC driver. After such a jump the coprocessor does not answer the handshake and restarts the SoC after about 10 s, so the Wi-Fi cannot be tested this way.
 
 ## Formatting
 
@@ -53,7 +57,7 @@ tools/format.sh            # rewrite the C sources in firmware/
 tools/format.sh --check    # change nothing; fail on a file that is not formatted (tests/run-all.sh runs this)
 ```
 
-clang-format 14 from Debian 12, in a Docker image of its own (`tools/format/Dockerfile`) so that it can never change the pinned compiler, with the style in `.clang-format` (4 spaces, 120 columns, the brace placement of the existing code). Formatting must not change a binary: after it, `tools/build.sh` must still report every reproducible binary as identical. That held when the sources were first formatted (2026-11-23): no source uses `__LINE__` or `__FILE__`, and the modules carry no `srcversion`. The installed shell scripts are not formatted: the installers pin them by hash.
+clang-format 14 from Debian 12, in a Docker image of its own (`tools/format/Dockerfile`) so that it can never change the pinned compiler, with the style in `.clang-format` (4 spaces, 120 columns, the brace placement of the existing code). Formatting must not change a binary: after it, `tools/build.sh` must still report every reproducible binary as identical. No source uses `__LINE__` or `__FILE__`, and the modules carry no `srcversion`. The installed shell scripts are not formatted: the installers pin them by hash.
 
 ## Packaging
 
