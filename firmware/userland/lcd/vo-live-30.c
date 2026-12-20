@@ -6,11 +6,9 @@
 #include "gk_api_vo.h"
 #include "gk_api_vpss.h"
 
-#define WIDTH 480
-#define HEIGHT 272
-#define LCD_VPSS_CHANNEL 2
+#include "panel.h"
 #define LCD_FRAMES 200
-#define LUMA_BYTES (WIDTH * HEIGHT)
+#define LUMA_BYTES (LCD_WIDTH * LCD_HEIGHT)
 #define LCD_FRAME_BYTES (LUMA_BYTES * 3 / 2)
 
 static long syscall3(long number, long first, long second, long third)
@@ -48,14 +46,14 @@ static int report(const char *name, size_t length, unsigned long result)
 
 static int copy_plane(void *output, GK_U64 physical, GK_U32 stride, GK_U32 rows)
 {
-    if (!physical || stride < WIDTH || stride > 2048)
+    if (!physical || stride < LCD_WIDTH || stride > 2048)
         return 1;
     GK_U32 length = stride * rows;
     const char *input = GK_API_SYS_Mmap(physical, length);
     if (!input || input == (void *)-1)
         return 1;
     for (GK_U32 row = 0; row < rows; ++row)
-        memcpy((char *)output + row * WIDTH, input + row * stride, WIDTH);
+        memcpy((char *)output + row * LCD_WIDTH, input + row * stride, LCD_WIDTH);
     return GK_API_SYS_Munmap((void *)input, length) != 0;
 }
 
@@ -73,22 +71,22 @@ static int queue_frame(VB_POOL pool, VIDEO_FRAME_INFO_S *input)
         REPORT("Map private buffer", -1);
     } else {
         const VIDEO_FRAME_S *source = &input->stVFrame;
-        failed = copy_plane(mapping, source->u64PhyAddr[0], source->u32Stride[0], HEIGHT) ||
-                 copy_plane((char *)mapping + LUMA_BYTES, source->u64PhyAddr[1], source->u32Stride[1], HEIGHT / 2);
+        failed = copy_plane(mapping, source->u64PhyAddr[0], source->u32Stride[0], LCD_HEIGHT) ||
+                 copy_plane((char *)mapping + LUMA_BYTES, source->u64PhyAddr[1], source->u32Stride[1], LCD_HEIGHT / 2);
         if (failed)
             REPORT("Copy VPSS frame", -1);
         else {
             static VIDEO_FRAME_INFO_S output = {
                 .stVFrame = {
-                    .u32Width = WIDTH,
-                    .u32Height = HEIGHT,
+                    .u32Width = LCD_WIDTH,
+                    .u32Height = LCD_HEIGHT,
                     .enField = VIDEO_FIELD_FRAME,
                     .enPixelFormat = PIXEL_FORMAT_YVU_SEMIPLANAR_420,
                     .enVideoFormat = VIDEO_FORMAT_LINEAR,
                     .enCompressMode = COMPRESS_MODE_NONE,
                     .enDynamicRange = DYNAMIC_RANGE_SDR8,
                     .enColorGamut = COLOR_GAMUT_BT601,
-                    .u32Stride = {WIDTH, WIDTH, WIDTH},
+                    .u32Stride = {LCD_WIDTH, LCD_WIDTH, LCD_WIDTH},
                 },
                 .enModId = MOD_ID_USER,
             };
@@ -124,8 +122,8 @@ static int show_live(void)
     };
     static const VPSS_CHN_ATTR_S capture = {
         .enChnMode = VPSS_CHN_MODE_USER,
-        .u32Width = WIDTH,
-        .u32Height = HEIGHT,
+        .u32Width = LCD_WIDTH,
+        .u32Height = LCD_HEIGHT,
         .enVideoFormat = VIDEO_FORMAT_LINEAR,
         .enPixelFormat = PIXEL_FORMAT_YVU_SEMIPLANAR_420,
         .enDynamicRange = DYNAMIC_RANGE_SDR8,
@@ -133,43 +131,11 @@ static int show_live(void)
         .stFrameRate = { .s32SrcFrameRate = 25, .s32DstFrameRate = 5 },
         .u32Depth = 1,
     };
-    static VO_PUB_ATTR_S attributes = {
-        .u32BgColor = 0x00ff00,
-        .enIntfType = VO_INTF_LCD_8BIT,
-        .enIntfSync = VO_OUTPUT_USER,
-        .stSyncInfo = {
-            .bSynm = GK_TRUE, .bIop = GK_TRUE, .u8Intfb = 1,
-            .u16Vact = HEIGHT, .u16Vbb = 15, .u16Vfb = 9,
-            .u16Hact = WIDTH, .u16Hbb = 65, .u16Hfb = 7, .u16Hmid = 1,
-            .u16Bvact = HEIGHT, .u16Bvbb = 14, .u16Bvfb = 9,
-            .u16Hpw = 1, .u16Vpw = 1,
-        },
-    };
-    static VO_USER_INTFSYNC_INFO_S clock = {
-        .stUserIntfSyncAttr = {
-            .enClkSource = VO_CLK_SOURCE_LCDMCLK,
-            .u32LcdMClkDiv = 0x001ef73d,
-        },
-        .u32PreDiv = 1,
-        .u32DevDiv = 3,
-    };
-    static const VO_VIDEO_LAYER_ATTR_S layer = {
-        .stDispRect = { .u32Width = WIDTH, .u32Height = HEIGHT },
-        .stImageSize = { .u32Width = WIDTH, .u32Height = HEIGHT },
-        .u32DispFrmRt = 30,
-        .enPixFormat = PIXEL_FORMAT_YVU_SEMIPLANAR_420,
-        .enDstDynamicRange = DYNAMIC_RANGE_SDR8,
-    };
-    static const VO_CSC_S csc = {
-        .enCscMatrix = VO_CSC_MATRIX_BT601_TO_RGB_PC,
-        .u32Luma = 50,
-        .u32Contrast = 50,
-        .u32Hue = 50,
-        .u32Satuature = 50,
-    };
-    static const VO_CHN_ATTR_S channel = {
-        .stRect = { .u32Width = WIDTH, .u32Height = HEIGHT },
-    };
+    static VO_PUB_ATTR_S attributes = LCD_ATTRIBUTES(0x00ff00);
+    static VO_USER_INTFSYNC_INFO_S clock = LCD_CLOCK;
+    static const VO_VIDEO_LAYER_ATTR_S layer = LCD_LAYER;
+    static const VO_CSC_S csc = LCD_CSC;
+    static const VO_CHN_ATTR_S channel = LCD_CHANNEL;
     static VPSS_CHN_ATTR_S previous;
     static VIDEO_FRAME_INFO_S frame;
     long started[2], now[2];
@@ -218,7 +184,7 @@ static int show_live(void)
             REPORT("Get VPSS frame", result);
             goto disable_channel;
         }
-        if (frame.stVFrame.u32Width != WIDTH || frame.stVFrame.u32Height != HEIGHT ||
+        if (frame.stVFrame.u32Width != LCD_WIDTH || frame.stVFrame.u32Height != LCD_HEIGHT ||
             frame.stVFrame.enPixelFormat != PIXEL_FORMAT_YVU_SEMIPLANAR_420 ||
             frame.stVFrame.enCompressMode != COMPRESS_MODE_NONE || frame.stVFrame.u64PTS <= last_pts) {
             REPORT("Validate VPSS frame", -1);

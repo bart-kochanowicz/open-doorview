@@ -47,6 +47,12 @@ Safety guards in the service: it refuses to start unless the backlight pad's mux
 
 The vendor libraries need a small ABI shim, `libuclibc-compat.so` (OpenIPC's `uclibc-compat` package, MIT licence), and the SDK libraries are preloaded: `LD_PRELOAD="./libuclibc-compat.so /usr/lib/libsecurec.so /usr/lib/libvoice_engine.so /usr/lib/libupvqe.so /usr/lib/libdnvqe.so"`.
 
+### Direct preview in stage 18
+
+On `key` or `wifikey` the shell starts the sensor with the backlight off while it verifies and sets all twelve panel pins. Only then may `first-snap` bind VPSS channel 2 to VO at 480 × 272. It uses a black background and removes colour under IR. The shell requires both `PREVIEW_READY` after exposure selection and evidence of scanout in `/proc/umap/vo` before lighting GPIO 13.
+
+After 30 seconds the wrapper turns off the light, requests capture shutdown and restores the pins. Majestic then starts. A failure before `PANEL_ENABLED` falls back to the stage 17 preview. A completed preview starts just the regular button listener. On PIR the listener starts one second after Majestic starts and the panel stays dark.
+
 ## Colour
 
 The panel shows BT.601 YUV through the VO unit. Feeding RGB data needed a BT.601-to-RGB colour matrix to get correct colours; the shipped preview feeds NV21 directly and was verified visually on one panel.

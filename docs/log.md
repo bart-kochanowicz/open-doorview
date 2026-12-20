@@ -147,3 +147,10 @@ RAM tests on the same unit, warm starts, Majestic stopped, a dark staircase with
 - Installing and rolling back were done three times on the real overlay; the rollbacks were accepted by the next installer, which pins the stage 16 files.
 - Twice the camera was seen starting with reason `wifikey` just when the Mac opened the UART port and sent a newline to a sleeping camera. Whether that causes the wake-up was not tested.
 - During the work the Wi-Fi data path stalled once (broker unreachable for several minutes, no sleep) until the camera restarted with reason `poweron`.
+
+## Early video and direct preview (2026-12-20)
+
+- Observed on this unit with stage 17 in flash, network wake. Linux reported the wake reason at 1.65 s uptime, the SDIO card at 1.93 s, board setup at 2.10 s, OSAL at 2.38 s, JPEG at 3.17 s and cipher at 3.47 s. These are Linux times. The UART showed about 2.4 s from the U-Boot banner to Linux time zero.
+- Stage 18 binaries ran from tmpfs with the vendor modules already loaded and Majestic stopped. In the same dark scene the initial sequence picked frame 13 at 565–573 ms from program start. Overlapping the gain change with IR at zero ambient luma picked frame 9 at 437–439 ms. The final build repeated this at 441, 433 and 433 ms. A sample decoded at 960 × 540 in grey.
+- On the final warm button run the script began at 43.98 s uptime. The VO counter and readiness guard passed at 44.68 s. The test kept the backlight off for 30 s. The loopback receiver got 11 live JPEGs and one 53,069-byte snapshot after simulated motion. The pins and GPIO levels were restored and Majestic served a JPEG again. No physical button or PIR wake was timed with stage 18.
+- The package passed `--check` on the camera with 144 KiB free. Installation and rollback ran on fixtures, including ARM BusyBox. The camera returned to sleep on stage 17.

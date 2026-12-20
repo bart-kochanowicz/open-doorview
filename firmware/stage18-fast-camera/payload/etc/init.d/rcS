@@ -1,0 +1,113 @@
+#!/bin/sh
+# Keep the rescue path available before any hardware setup.
+SENSOR=$(fw_printenv -n sensor)
+UPGRADE=$(fw_printenv -n upgrade)
+export SENSOR UPGRADE
+if [ -r /etc/TZ ]; then
+    TZ=$(cat /etc/TZ)
+    export TZ
+fi
+
+if grep -qw failsafe /proc/cmdline 2>/dev/null && [ -x /usr/sbin/failsafe-rescue ]; then
+    /usr/sbin/failsafe-rescue
+    exit 0
+fi
+
+start() {
+    [ -f "/etc/init.d/$1" ] && "/etc/init.d/$1" start
+}
+
+camera() {
+    fast=no
+    shown=no
+    if [ -n "$board" ] && [ "$board" = "$reason" ] && sh /etc/doorview/fast-video.sh camera; then
+        fast=yes
+    else
+        case "$reason" in
+            wifikey|key) ;;
+            *)
+                if [ -d /sys/module/open_sys_config ]; then
+                    sh /etc/doorview-lcd/service dark
+                else
+                    sh /etc/doorview/lcd-off-at-boot.sh > /tmp/lcd-off.log 2>&1
+                fi
+                ;;
+        esac
+        start S70vendor
+    fi
+
+    if [ "$capture" = yes ]; then
+        sh /etc/doorview/early-snap.sh > "$early/capture.log" 2>&1
+    elif [ "$button" = yes ] && [ "$fast" = yes ]; then
+        sh /etc/doorview/early-snap.sh --preview > "$early/capture.log" 2>&1
+        grep -qx PANEL_ENABLED "$early/capture.log" && shown=yes
+        sh /etc/doorview-lcd/service dark
+    fi
+    if [ "$fast" = yes ]; then
+        sh /etc/doorview/fast-video.sh late || start S70vendor
+    fi
+    start S95majestic
+    if [ "$shown" = yes ]; then
+        sh /etc/doorview-lcd/service start
+    else
+        # On an early failure the ordinary button hook waits for Majestic and retries the preview.
+        if [ "$reason" = pir ]; then export DOORVIEW_LCD_DELAY=1; fi
+        start S96doorview-lcd
+    fi
+}
+
+# On this image only sysctl.conf exists. Keep the restrictions in it, without a logger and a directory scan.
+if [ -f /etc/sysctl.conf ] && [ ! -e /etc/default/sysctl ] && [ ! -e /etc/sysctl.d ] &&
+    [ ! -e /usr/local/lib/sysctl.d ] && [ ! -e /usr/lib/sysctl.d ] && [ ! -e /lib/sysctl.d ]; then
+    /sbin/sysctl -p /etc/sysctl.conf >/dev/null || start S02sysctl
+else
+    start S02sysctl
+fi
+# Only move the date, MAC and hostname checks on a configured unit without any board-specific startup hooks.
+defer=no
+if [ "$SENSOR" = gc2053 ] && [ -z "$UPGRADE" ] && [ -f /etc/hostname.auto ] &&
+    [ ! -e /usr/share/openipc/customizer.sh ] && [ ! -e /usr/share/openipc/wireless.sh ] &&
+    [ ! -e /usr/share/openipc/muxes.sh ]; then
+    defer=yes
+else
+    start S30customizer
+    start S31hostname
+fi
+early=/tmp/doorview-early
+board=
+if mkdir -m 700 "$early"; then
+    if [ "$defer" = yes ]; then
+        /etc/init.d/S39doorview fast
+        [ ! -f "$early/board" ] || read -r board < "$early/board"
+    else
+        start S39doorview
+    fi
+    prepared=yes
+else
+    start S39doorview
+    prepared=no
+fi
+reason=
+[ ! -r /sys/module/syslink_poll/parameters/reason ] || read -r reason < /sys/module/syslink_poll/parameters/reason
+capture=no
+button=no
+case "$reason" in
+    pir) [ "$prepared" = yes ] && touch "$early/pending" && capture=yes ;;
+    wifikey|key) button=yes ;;
+esac
+
+# No network dependency for either first picture. Never let a 30-second preview hold up init or the MQTT daemon.
+camera </dev/null > /tmp/doorview-camera.log 2>&1 &
+camera_pid=$!
+if [ "$defer" = yes ]; then
+    start S30customizer
+    start S31hostname
+fi
+ifup lo
+start S41doorview-network
+start S97doorview-mqtt
+if [ "$reason" = wifi ]; then
+    sh /etc/doorview/ssh-on-demand.sh > /tmp/ssh.log 2>&1 &
+fi
+[ "$button" = yes ] || wait "$camera_pid"
+start S99rc.local

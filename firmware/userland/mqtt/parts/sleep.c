@@ -60,6 +60,7 @@ static void read_wake_reason(void)
     put_text(&o, reason);
     text[o.length] = 0;
     logmsg(text);
+    button_wake = str_eq(reason, "key") || str_eq(reason, "wifikey");
     wake_pir_pending = str_eq(reason, "pir");
     wake_live_pending = str_eq(reason, "wifi") && cfg.live;
 }
@@ -99,6 +100,14 @@ static int sleep_blocked(void)
     /* The first power frame has not arrived: do not guess whether the camera is on a charger. */
     if (usb < 0 || (usb && !cfg.sleep_usb))
         return 1;
+    /* The button that woke the SoC never reaches kmsg. Bound the guard even if the viewer was killed. */
+    if (button_wake && sys_now_ms() - daemon_started_ms < 40000u) {
+        fd = sys_open_read(EARLY_DIR "/preview.running", 1);
+        if (fd >= 0) {
+            sys_close(fd);
+            return 1;
+        }
+    }
     fd = sys_open_read(cfg.stay_awake_file, 1);
     if (fd >= 0) {
         sys_close(fd);

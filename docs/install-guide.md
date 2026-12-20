@@ -392,6 +392,21 @@ python3 tools/upload-archive.py build/packages/stage17-button-light.tar.gz "$DOO
 cd /tmp/doorview-upload && sh install.sh .       # prints BUTTON_LIGHT_INSTALLED
 ```
 
+## Step 23 (optional). Stage 18 experimental fast camera startup
+
+Requires the exact stage 17 files, GK7202V300 with GC2053, and the checked OpenIPC drivers. The stage changes only the overlay. Keep the existing kernel. The [RAM tests](log.md#early-video-and-direct-preview-2026-12-20) did not exercise a cold start or light the panel.
+
+```sh
+tools/package.sh stage18-fast-camera
+python3 tools/upload-archive.py build/packages/stage18-fast-camera.tar.gz "$DOORVIEW_PW"
+# On the camera, read-only
+cd /tmp/doorview-upload && sh install.sh . --check
+```
+
+Expect `FAST_CAMERA_READY` and at least 112 KiB free on the overlay. The check cannot prove the overlay supports hard links. The installer creates the backup links in `/etc/doorview/before-fast` before replacing any file.
+
+Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) before each write and obtain the owner's approval immediately before it. In the uploaded directory, `sh install.sh .` installs the package and `sh rollback.sh` restores stage 17. Wait for normal sleep. Test a cold PIR wake and a separate single press. Check the first picture, the backlight, the return of Majestic and normal sleep. The logs in `/tmp/doorview-early` and `/tmp/doorview-camera.log` disappear at power-off.
+
 ## Verification checklist
 
 - [ ] Console shows `U-Boot 2022.10` and `Linux version 4.9.37`.

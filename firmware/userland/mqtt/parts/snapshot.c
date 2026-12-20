@@ -61,6 +61,8 @@ static int find_jpeg(const u8 *data, int length, int *body_length)
 #ifndef EARLY_DIR
 #define EARLY_DIR "/tmp/doorview-early"
 #endif
+#define PREVIEW_FRESH_MS 800u
+static int button_wake;
 static int early_pending;
 static int snapshot_retry_logged;
 
@@ -165,14 +167,23 @@ static int publish_snapshot(u8 *jpeg, int body_length)
     return 0;
 }
 
-/* The boot hook renames the closed file into place. Read one extra byte to reject oversized pictures. */
-static int read_early_jpeg(u8 *data)
+/* first-snap renames a closed file into place. Only the changing preview carries a monotonic timestamp.
+ * A snapshot must show the scene after the motion edge. Read one extra byte to reject oversized pictures. */
+static int read_local_jpeg(u8 *data, int preview, int motion)
 {
-    int fd = sys_open_read(EARLY_DIR "/snapshot.jpg", 1);
+    int fd = sys_open_read(preview ? EARLY_DIR "/preview.frame" : EARLY_DIR "/snapshot.jpg", 1);
     int length = 0;
 
     if (fd < 0)
         return 0;
+    if (preview) {
+        u32 stamp;
+        if (sys_read(fd, &stamp, sizeof(stamp)) != sizeof(stamp) || sys_now_ms() - stamp > PREVIEW_FRESH_MS ||
+            (motion && (int)(stamp - (snapshot_deadline_ms - SNAPSHOT_PENDING_MS)) < 0)) {
+            sys_close(fd);
+            return 0;
+        }
+    }
     while (length <= SNAPSHOT_MAX) {
         int n = sys_read(fd, data + length, SNAPSHOT_MAX + 1 - length);
 
@@ -187,7 +198,7 @@ static int read_early_jpeg(u8 *data)
     return length <= SNAPSHOT_MAX && complete_jpeg(data, length) ? length : -1;
 }
 
-/* 0 when done, 1 to retry, -1 on MQTT failure. Only the PIR wake may bypass Majestic's delay and night check. */
+/* 0 when done, 1 to retry, -1 on MQTT failure. Only the PIR wake may bypass the configured delay. */
 static int take_snapshot(u32 now)
 {
     u32 elapsed = now - (snapshot_deadline_ms - SNAPSHOT_PENDING_MS);
@@ -197,7 +208,7 @@ static int take_snapshot(u32 now)
     int offset;
 
     if (early_pending) {
-        length = read_early_jpeg(response);
+        length = read_local_jpeg(response, 0, 1);
         if (length > 0) {
             logmsg("snapshot: early PIR JPEG");
             if (publish_snapshot(response, length))
@@ -213,6 +224,10 @@ static int take_snapshot(u32 now)
     }
     if (elapsed < (u32)cfg.snapshot_delay_ms)
         return 1;
+    if (button_wake && (length = read_local_jpeg(response, 1, 1)) > 0) {
+        logmsg("snapshot: LCD preview JPEG");
+        return publish_snapshot(response, length);
+    }
     if (!night_ready(now))
         return 1;
     length = http_get(cfg.snapshot_path, response, SNAPSHOT_RESPONSE_MAX, SNAPSHOT_IO_MS, 0);

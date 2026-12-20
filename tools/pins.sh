@@ -19,7 +19,7 @@ OLD_KERNEL_SOURCES='syslink-poll-stage1 syslink-net-irq-stage2 syslink-net-irq-s
 OLD_MQTT_SOURCES='mqtt-stage3 mqtt-stage5 mqtt-stage6 mqtt-stage7 mqtt-stage10 mqtt-stage12'
 # Sources that were current on main when the next stage replaced them: <commit>:<path>:<name>, extracted as
 # firmware/kernel/<name> or firmware/userland/<name> and built like the lists above.
-OLD_RENAMED_SOURCES='ff674b4c11e11735c39750041fa84d2ef7c3e92f:firmware/kernel/syslink-net-irq:syslink-net-irq-stage12 ff674b4c11e11735c39750041fa84d2ef7c3e92f:firmware/userland/mqtt:mqtt-stage13 200d20561640cbe59813d04ec3f5f6237375a79b:firmware/userland/mqtt:mqtt-stage14'
+OLD_RENAMED_SOURCES='ff674b4c11e11735c39750041fa84d2ef7c3e92f:firmware/kernel/syslink-net-irq:syslink-net-irq-stage12 ff674b4c11e11735c39750041fa84d2ef7c3e92f:firmware/userland/mqtt:mqtt-stage13 200d20561640cbe59813d04ec3f5f6237375a79b:firmware/userland/mqtt:mqtt-stage14 d0d803d9610ab7022394774dcf5a070dbe834a8c:firmware/userland/mqtt:mqtt-stage15 d0d803d9610ab7022394774dcf5a070dbe834a8c:firmware/userland/capture:capture-stage15'
 
 # Vendor LCD headers (public API of the SDK libraries that majestic also uses).
 HISILICON_REPO=https://github.com/OpenIPC/openhisilicon.git

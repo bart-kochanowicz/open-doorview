@@ -52,14 +52,15 @@ static int take_live_frame(void)
 {
     char name[96];
     u8 *response = snapshot_buffer + SNAPSHOT_HEAD;
-    int length = http_get(cfg.live_path, response, SNAPSHOT_RESPONSE_MAX, SNAPSHOT_IO_MS, 0);
-    int body_length = 0;
-    int offset = -1;
+    int body_length = button_wake ? read_local_jpeg(response, 1, 0) : 0;
+    int offset = 0;
     int packet_length;
     u8 *start;
 
-    if (length >= 0 && length < SNAPSHOT_RESPONSE_MAX)
-        offset = find_jpeg(response, length, &body_length);
+    if (body_length <= 0) {
+        int length = http_get(cfg.live_path, response, SNAPSHOT_RESPONSE_MAX, SNAPSHOT_IO_MS, 0);
+        offset = length >= 0 && length < SNAPSHOT_RESPONSE_MAX ? find_jpeg(response, length, &body_length) : -1;
+    }
     if (offset < 0 || body_length > SNAPSHOT_MAX) {
         if (!live_warned) {
             live_warned = 1;
