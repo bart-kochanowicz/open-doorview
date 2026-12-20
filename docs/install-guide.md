@@ -19,6 +19,10 @@ Read [Before you start](#before-you-start) completely. **Flashing replaces the f
 | 12. PIR high | The factory app's highest PIR sensitivity (5) | Installed on one unit; every walk into the picture was seen |
 | 13. Night picture | The wake-up picture waits for night mode in the dark | Installed on one unit; an IR-lit picture after a real wake-up in the dark |
 | 14. Wake-up from the network | A server wakes the sleeping camera (live view on demand) | Installed on one unit on 2026-11-24; see [waking from the network](remote-wake.md) |
+| 15. Early PIR picture | Capture before Majestic, with the LCD dark | Observed on one unit at 6.65 s from the U-Boot banner |
+| 16. SSH on demand | Key-only access after a network wake | Installed on one unit |
+| 17. Button preview | Show the picture without waiting for the network | Observed on one unit at about 10 s from the banner |
+| 18. Fast camera startup | Direct preview and earlier PIR capture | [RAM tests](log.md#early-video-and-direct-preview-2026-12-20) on one unit. Cold timing and the lit panel are unverified. |
 
 One camera was used throughout. Other units, batches or firmware revisions are untested. See [known limits](known-limits.md) before relying on any of it.
 
@@ -198,7 +202,7 @@ Rollback: upload the same package again and run `sh rollback.sh` from it. It res
 
 ## Optional stages
 
-Steps 9 to 18 install stages 4 to 13, in this order: each installer pins the exact files the stage before it left, and refuses anything else. Back up the overlay before each one (step 5).
+Steps 9 to 23 install stages 4 to 18 in order. Each installer checks that its prerequisites match the tested files. Back up the overlay before each one (step 5).
 
 ## Step 9 (optional). Stage 4: drivers for the factory power cycle
 
@@ -406,6 +410,8 @@ cd /tmp/doorview-upload && sh install.sh . --check
 Expect `FAST_CAMERA_READY` and at least 112 KiB free on the overlay. The check cannot prove the overlay supports hard links. The installer creates the backup links in `/etc/doorview/before-fast` before replacing any file.
 
 Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) before each write and obtain the owner's approval immediately before it. In the uploaded directory, `sh install.sh .` installs the package and `sh rollback.sh` restores stage 17. Wait for normal sleep. Test a cold PIR wake and a separate single press. Check the first picture, the backlight, the return of Majestic and normal sleep. The logs in `/tmp/doorview-early` and `/tmp/doorview-camera.log` disappear at power-off.
+
+On the UART, check `kept picture` in `/tmp/doorview-early/frames.log` for PIR or `VO_DISPLAYED`, `PANEL_ENABLED` and the restore status in `/tmp/doorview-early/capture.log` for the button. The first number on a picture line and the value after `VO_DISPLAYED` are seconds since Linux started. Add the measured gap between the U-Boot banner and Linux time zero for a cold timing. Confirm that the panel actually shows the scene.
 
 ## Verification checklist
 
