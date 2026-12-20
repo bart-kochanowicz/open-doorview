@@ -15,7 +15,7 @@ Read [Before you start](#before-you-start) completely. **Flashing replaces the f
 | 4 to 6. Sleep | The factory power cycle: the camera sleeps after 60 s without activity and wakes by the PIR, the power button or the front button; the coprocessor's own 5-minute timer is off | Installed on one unit; the unattended cycle ran many times on 2026-11-23 |
 | 7. PIR motion | The PIR is the motion source; Majestic's video motion detector off | Installed on one unit |
 | 8 to 10. Fast start | A leaner `rcS`, no audio modules, the daemon right after the Wi-Fi link: Majestic 6.1 s and the broker 5.6 s after the U-Boot banner | Installed on one unit; measured on 2026-11-23 |
-| 11. Wake preview | The LCD preview after a front-button wake-up | Installed on one unit; **not checked yet** |
+| 11. Wake preview | The LCD preview after a front-button wake-up | Works on one unit (2026-12-19) |
 | 12. PIR high | The factory app's highest PIR sensitivity (5) | Installed on one unit; every walk into the picture was seen |
 | 13. Night picture | The wake-up picture waits for night mode in the dark | Installed on one unit; an IR-lit picture after a real wake-up in the dark |
 | 14. Wake-up from the network | A server wakes the sleeping camera (live view on demand) | Installed on one unit on 2026-11-24; see [waking from the network](remote-wake.md) |
@@ -299,7 +299,7 @@ Also changed by hand on the unit (2026-11-23): the kernel parameters in the U-Bo
 
 ## Step 16 (optional). Stage 11: the preview after a front-button wake-up
 
-**Not run on a camera yet.** The press of the front button that wakes a sleeping camera is consumed by the coprocessor and never reaches the button listener, so no preview starts. Stage 11 (`stage11-wake-preview`) replaces `/etc/init.d/S96doorview-lcd`: when the wake-up reason is `wifikey` (the front button, observed) or `key`, it waits until Majestic gives a picture (at most 20 s), starts the LCD service and runs the preview once; any other start keeps the 20 s delay and waits for a press as before. The old hook is kept as `/etc/doorview/S96doorview-lcd.before-wake`.
+The press of the front button that wakes a sleeping camera is consumed by the coprocessor and never reaches the button listener, so no preview starts. Stage 11 (`stage11-wake-preview`) replaces `/etc/init.d/S96doorview-lcd`: when the wake-up reason is `wifikey` (the front button, observed) or `key`, it waits until Majestic gives a picture (at most 20 s), starts the LCD service and runs the preview once; any other start keeps the 20 s delay and waits for a press as before. The old hook is kept as `/etc/doorview/S96doorview-lcd.before-wake`.
 
 ```sh
 tools/package.sh stage11-wake-preview
@@ -380,6 +380,17 @@ ssh -i ~/.ssh/<your key> -o ControlMaster=auto -o ControlPath=~/.ssh/doorview-%C
 ```
 
 Compare the fingerprint the first time. More commands and file transfers (`ssh ... 'cat > /tmp/file' < file`) with the same options share that connection. It takes a few tries until about 17 s after the wake-up (observed). This does not help if the camera no longer boots: that still needs the UART or the SPI programmer.
+
+## Step 22 (optional). Stage 17: light and a faster preview after a press that wakes the camera
+
+Stage 17 (`stage17-button-light`) replaces `/etc/init.d/rcS`, `/etc/init.d/S96doorview-lcd` and three files in `/etc/doorview-lcd/` (`service`, `live-30.sh`, `vo-live-30`). After a press of the front button that wakes the camera the LCD lights up (black) about 4.7 s after the U-Boot banner, and the preview no longer waits for the Wi-Fi link; after any other wake-up the LCD stays dark. Needs stages 11, 15 and 16. How it works: [LCD and button](lcd-and-button.md#the-start-after-a-press-that-wakes-the-camera-stage-17). **Observed on the unit (2026-12-20):** the picture after one press, about 10 s after the banner ([details](log.md#light-and-preview-after-a-press-that-wakes-the-camera-2026-12-20)).
+
+```sh
+tools/package.sh stage17-button-light
+python3 tools/upload-archive.py build/packages/stage17-button-light.tar.gz "$DOORVIEW_PW"
+# on the camera:
+cd /tmp/doorview-upload && sh install.sh .       # prints BUTTON_LIGHT_INSTALLED
+```
 
 ## Verification checklist
 

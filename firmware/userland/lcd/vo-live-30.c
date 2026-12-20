@@ -212,7 +212,8 @@ static int show_live(void)
         }
         if (now[0] - started[0] >= 36)
             break;
-        GK_S32 result = GK_API_VPSS_GetChnFrame(0, LCD_VPSS_CHANNEL, &frame, 450);
+        /* After a start of Majestic the frames can take more than half a second to flow. */
+        GK_S32 result = GK_API_VPSS_GetChnFrame(0, LCD_VPSS_CHANNEL, &frame, 2000);
         if (result) {
             REPORT("Get VPSS frame", result);
             goto disable_channel;
