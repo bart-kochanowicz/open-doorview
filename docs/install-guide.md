@@ -12,17 +12,18 @@ Read [Before you start](#before-you-start) completely. **Flashing replaces the f
 | 1. Wi-Fi base | Station mode on the Wi-Fi coprocessor, static IPv4, `dv0` interface | Installed on one unit; stream decoded for 300 s at 5.03 fps; the installer for this repository was written afterwards and is tested only on fixture trees |
 | 2. LCD + button | Front button lights the panel with a 30 s live preview; IRQ-driven SDIO receive | Installed on one unit; four of four button tests, cold start with the battery disconnected |
 | 3. MQTT | Battery, external power, button event and uptime for Home Assistant | Installed on one unit; connects to a broker with authentication; observed for minutes and two reboots |
-| 4 to 6. Sleep | The factory power cycle: the camera sleeps after 60 s without activity and wakes by the PIR, the power button or the front button; the coprocessor's own 5-minute timer is off | Installed on one unit; the unattended cycle ran many times on 2026-11-23 |
+| 4 to 6. Sleep | The factory power cycle: the camera sleeps after 60 s without activity and wakes by the PIR, the power button or the front button; the coprocessor's own 5-minute timer is off | Installed on one unit |
 | 7. PIR motion | The PIR is the motion source; Majestic's video motion detector off | Installed on one unit |
-| 8 to 10. Fast start | A leaner `rcS`, no audio modules, the daemon right after the Wi-Fi link: Majestic 6.1 s and the broker 5.6 s after the U-Boot banner | Installed on one unit; measured on 2026-11-23 |
-| 11. Wake preview | The LCD preview after a front-button wake-up | Works on one unit (2026-12-19) |
+| 8 to 10. Fast start | A leaner `rcS`, no audio modules, the daemon right after the Wi-Fi link: Majestic 6.1 s and the broker 5.6 s after the U-Boot banner | Installed on one unit |
+| 11. Wake preview | The LCD preview after a front-button wake-up | Works on one unit |
 | 12. PIR high | The factory app's highest PIR sensitivity (5) | Installed on one unit; every walk into the picture was seen |
 | 13. Night picture | The wake-up picture waits for night mode in the dark | Installed on one unit; an IR-lit picture after a real wake-up in the dark |
-| 14. Wake-up from the network | A server wakes the sleeping camera (live view on demand) | Installed on one unit on 2026-11-24; see [waking from the network](remote-wake.md) |
+| 14. Wake-up from the network | A server wakes the sleeping camera (live view on demand) | Installed on one unit; see [waking from the network](remote-wake.md) |
 | 15. Early PIR picture | Capture before Majestic, with the LCD dark | Observed on one unit at 6.65 s from the U-Boot banner |
 | 16. SSH on demand | Key-only access after a network wake | Installed on one unit |
 | 17. Button preview | Show the picture without waiting for the network | Observed on one unit at about 10 s from the banner |
-| 18. Fast camera startup | Direct preview and earlier PIR capture | [Installed on one unit](log.md#stage-18-installation-2026-12-20). Button picture at about 6.6 s from the banner (observed once). PIR picture at about 6.1 s (observed once). |
+| 18. Fast camera startup | Direct preview and earlier PIR capture | Installed on one unit. Button picture at about 6.6 s from the banner (observed once). PIR picture at about 6.1 s (observed once). |
+| 19. Wi-Fi recovery | Restart when the coprocessor does not open its ports | Installed on one unit; not yet seen with a real failure |
 
 One camera was used throughout. Other units, batches or firmware revisions are untested. See [known limits](known-limits.md) before relying on any of it.
 
@@ -162,9 +163,9 @@ video0:
 
 Write it to `/etc/majestic.yaml` on the camera (another flash write) and restart Majestic with `/etc/init.d/S95majestic restart`. A 300 s test decoded 1,504 frames at 5.03 fps.
 
-For night vision add `nightMode: {irCutPin1: 8, lightMonitor: true, autoNightGain: 16, autoDayGain: 4, autoNightDelay: 1, monitorDelay: 1}` to the same file (the four timing values make night mode start within the first seconds after a wake-up, see [night vision](night-vision.md#night-mode-right-after-a-wake-up-2026-11-23)), and install the GC2053 noise profile `/etc/sensors/iq/gc2053.ini` made by `tools/gc2053-iq.sed` (see [night vision](night-vision.md)); there `slowShutter` is `medium`, which lets the exposure last longer in the dark at the cost of video frame rate.
+For night vision add `nightMode: {irCutPin1: 8, lightMonitor: true, autoNightGain: 16, autoDayGain: 4, autoNightDelay: 1, monitorDelay: 1}` to the same file (the four timing values make night mode start within the first seconds after a wake-up, see [night vision](night-vision.md#night-mode-right-after-a-wake-up)), and install the GC2053 noise profile `/etc/sensors/iq/gc2053.ini` made by `tools/gc2053-iq.sed` (see [night vision](night-vision.md)); there `slowShutter` is `medium`, which lets the exposure last longer in the dark at the cost of video frame rate.
 
-This profile limits snapshots too: Majestic cuts a still from `video0` and never makes it larger, so the MQTT snapshot is at most 640 × 360. For full 1920 × 1080 pictures set `size: 1920x1080` (the unit has run it since 2026-11-21): the stream then does not play in real time, but the snapshots need no video session, and each is about 120 to 170 KB (see [Snapshot](mqtt-home-assistant.md#snapshot); the broker's packet limit must allow it).
+This profile limits snapshots too: Majestic cuts a still from `video0` and never makes it larger, so the MQTT snapshot is at most 640 × 360. For full 1920 × 1080 pictures set `size: 1920x1080`: the stream then does not play in real time, but the snapshots need no video session, and each is about 120 to 170 KB (see [Snapshot](mqtt-home-assistant.md#snapshot); the broker's packet limit must allow it).
 
 ## Step 7. Stage 2: LCD and button
 
@@ -202,7 +203,7 @@ Rollback: upload the same package again and run `sh rollback.sh` from it. It res
 
 ## Optional stages
 
-Steps 9 to 23 install stages 4 to 18 in order. Each installer checks that its prerequisites match the tested files. Back up the overlay before each one (step 5).
+Steps 9 to 24 install stages 4 to 19 in order. Each installer checks that its prerequisites match the tested files. Back up the overlay before each one (step 5).
 
 ## Step 9 (optional). Stage 4: drivers for the factory power cycle
 
@@ -215,7 +216,7 @@ python3 tools/upload-archive.py build/packages/stage4-sleep.tar.gz "$DOORVIEW_PW
 cd /tmp/doorview-upload && sh install.sh .       # prints SLEEP_INSTALLED
 ```
 
-The new drivers load at the next cold start; a software reboot would load them too but triggers the early-boot resets (see [known limits](known-limits.md)). To try them without a restart, see [factory firmware](factory-firmware.md); the owner of the unit used `echo 780100 > /sys/module/syslink_net/parameters/mcu` (PIR on) and `echo 1 > /sys/module/syslink_net/parameters/standby` after `sync`. **The sleeping SoC wakes by the PIR, the key or the power button; if it does not, press the power button.** Never send any other command to the coprocessor.
+The new drivers load at the next cold start; a software reboot would load them too but triggers the early-boot resets (see [known limits](known-limits.md)). To try them without a restart, load them by hand and use `echo 780100 > /sys/module/syslink_net/parameters/mcu` (PIR on) and `echo 1 > /sys/module/syslink_net/parameters/standby` after `sync`. **The sleeping SoC wakes by the PIR, the key or the power button; if it does not, press the power button.** Never send any other command to the coprocessor.
 
 Rollback: upload the package again and run `sh rollback.sh`. It puts back the two drivers from `syslink_poll.ko.before-sleep` and `syslink_net_irq.ko.before-sleep`. If the camera does not come up after a cold start, log in on the UART during one of its boot windows and copy those two files over the drivers.
 
@@ -260,7 +261,7 @@ Rollback: upload the package again and run `sh rollback.sh`.
 
 ## Step 13 (optional). Stage 8: a faster start
 
-Replaces three start-up scripts: `/etc/init.d/rcS` (skips the system and kernel log, the random seed, the fake hardware clock, mdev, NTP, cron and the tunnels, and starts the Wi-Fi link and the camera stack side by side; a failsafe boot is the stock one), `S39doorview` and `S41doorview-network` (they poll every 0.1 s instead of sleeping a fixed second). Measured on the unit on 2026-11-23: Majestic started 8.9 s after the U-Boot banner instead of 11.4 s. Needs stages 1 to 3; expects exactly the shipped scripts and the stock `rcS`. Nothing else changes, but **the camera no longer keeps a system log (`logread` is empty) and runs no NTP**: the clock is whatever the RTC says. SSH (dropbear) still starts, in the background.
+Replaces three start-up scripts: `/etc/init.d/rcS` (skips the system and kernel log, the random seed, the fake hardware clock, mdev, NTP, cron and the tunnels, and starts the Wi-Fi link and the camera stack side by side; a failsafe boot is the stock one), `S39doorview` and `S41doorview-network` (they poll every 0.1 s instead of sleeping a fixed second). Measured on one unit: Majestic started 8.9 s after the U-Boot banner instead of 11.4 s. Needs stages 1 to 3; expects exactly the shipped scripts and the stock `rcS`. Nothing else changes, but **the camera no longer keeps a system log (`logread` is empty) and runs no NTP**: the clock is whatever the RTC says. SSH (dropbear) still starts, in the background.
 
 ```sh
 tools/package.sh stage8-fast-boot
@@ -282,11 +283,11 @@ python3 tools/upload-archive.py build/packages/stage9-lean.tar.gz "$DOORVIEW_PW"
 cd /tmp/doorview-upload && sh install.sh .       # prints LEAN_INSTALLED
 ```
 
-Three changes were made by hand on the unit on 2026-11-23, each after two identical backups of the overlay (and of the U-Boot environment for the last one):
+Three more changes are made by hand, each after two identical backups of the overlay (and of the U-Boot environment for the last one):
 
-- `/etc/majestic.yaml`: `rtsp`, `onvif` and `audio` with `enabled: false` (no listener on 554 and 3702 any more; mDNS on 5353 stays, its key was not found). The video motion detector was already off (`motionDetect: enabled: false`).
+- `/etc/majestic.yaml`: `rtsp`, `onvif` and `audio` with `enabled: false` (no listener on 554 and 3702 any more; mDNS on 5353 stays, its key was not found), and `motionDetect: enabled: false`.
 - **The web panel is hidden:** `rm -rf /var/www` on the running system replaces every file of the panel (pages and CGI scripts, among them a browser console) by an overlay whiteout; three empty directories remain because this overlay cannot hide directories. Majestic's own endpoints (`/image.jpg`, `/metrics`) keep working; `/` answers 500 and the CGI scripts 404. To undo: `rm -rf /overlay/root/var/www` and restart.
-- **U-Boot:** `fw_setenv extras quiet` (the kernel stops writing its messages to the UART at 115200 baud, about 0.7 s) after `fw_setenv bootdelay 0` (1 s). Only these variables changed. To undo: `fw_setenv extras` and `fw_setenv bootdelay 1`.
+- **U-Boot:** `fw_setenv extras quiet` (the kernel stops writing its messages to the UART at 115200 baud, about 0.7 s) after `fw_setenv bootdelay 0` (1 s). The autoboot can then no longer be stopped on the UART. To undo: `fw_setenv extras` and `fw_setenv bootdelay 1`.
 
 ## Step 15 (optional). Stage 10: the daemon starts with the Wi-Fi link
 
@@ -299,7 +300,7 @@ python3 tools/upload-archive.py build/packages/stage10-early-daemon.tar.gz "$DOO
 cd /tmp/doorview-upload && sh install.sh .       # prints EARLY_DAEMON_INSTALLED
 ```
 
-Also changed by hand on the unit (2026-11-23): the kernel parameters in the U-Boot variable `extras` are now `quiet printk.time=1 initcall_blacklist=femac_mdio_driver_init,femac_driver_init` (the ethernet driver, which waited 0.85 s for a PHY this camera does not have, is not started; the kernel log keeps its time stamps), and the picture is `snapshot_path=/image.jpg?width=960&height=540&qfactor=55` (about 48 KB, 1.0 s over the Wi-Fi). To undo the kernel part: `fw_setenv extras quiet`.
+Two more changes by hand: set the kernel parameters in the U-Boot variable `extras` to `quiet printk.time=1 initcall_blacklist=femac_mdio_driver_init,femac_driver_init` (the ethernet driver, which waited 0.85 s for a PHY this camera does not have, is not started; the kernel log keeps its time stamps), and the picture to `snapshot_path=/image.jpg?width=960&height=540&qfactor=55` (about 48 KB, 1.0 s over the Wi-Fi). To undo the kernel part: `fw_setenv extras quiet`.
 
 ## Step 16 (optional). Stage 11: the preview after a front-button wake-up
 
@@ -314,7 +315,7 @@ cd /tmp/doorview-upload && sh install.sh .       # prints WAKE_PREVIEW_INSTALLED
 
 ## Step 17 (optional). Stage 12: the highest PIR sensitivity
 
-The factory app has three PIR sensitivity settings and sends them to the coprocessor as the values 1, 3 and 5 (read from the factory firmware, `IPC_APP_set_pir_ctl`); 3, the factory's middle setting, was the highest the drivers accepted. Stage 12 (`stage12-pir-high`) replaces `/etc/doorview/syslink_net_irq.ko` (the stage 6 driver with the range 1 to 5 for `8a:79`) and `/etc/doorview/doorview-mqtt` (the stage 10 daemon with `pir_sensitivity=0..5`). Needs stages 6 and 10; the old files are kept as `/etc/doorview/<name>.before-high`. **Observed on the unit (2026-11-23):** both builds ran from RAM first; at level 5 every walk into the picture produced PIR alarm frames while the camera was awake, where level 3 had produced none in the same kind of test.
+The factory app has three PIR sensitivity settings and sends them to the coprocessor as the values 1, 3 and 5 (read from the factory firmware, `IPC_APP_set_pir_ctl`); 3, the factory's middle setting, was the highest the drivers accepted. Stage 12 (`stage12-pir-high`) replaces `/etc/doorview/syslink_net_irq.ko` (the stage 6 driver with the range 1 to 5 for `8a:79`) and `/etc/doorview/doorview-mqtt` (the stage 10 daemon with `pir_sensitivity=0..5`). Needs stages 6 and 10; the old files are kept as `/etc/doorview/<name>.before-high`. **Observed on one unit:** at level 5 every walk into the picture produced PIR alarm frames while the camera was awake, where level 3 had produced none in the same kind of test.
 
 ```sh
 tools/package.sh stage12-pir-high
@@ -328,7 +329,7 @@ Rollback: set `pir_sensitivity=3` (or less) first, because the old daemon refuse
 
 ## Step 18 (optional). Stage 13: the night picture after a wake-up
 
-A wake-up starts Majestic in day mode; in the dark the first picture came before the IR LEDs were on, dark and in colour, even with the night settings of [night vision](night-vision.md#night-mode-right-after-a-wake-up-2026-11-23). Stage 13 (`stage13-night-wait`) replaces `/etc/doorview/doorview-mqtt` with the build that reads `night_wait_ms` (0 to 8000, default 0 = off): before the picture it asks Majestic's `/metrics/night`, and while the light is not measured yet (`night_auto_gain_milli -1`) or Majestic is counting toward night (`night_auto_pending 1`) it waits, every 200 ms and at most that long; in night mode, in daylight or without these metrics it takes the picture at once. Needs stage 12; the old daemon is kept as `/etc/doorview/doorview-mqtt.before-night` and ignores the key. **Observed on the unit (2026-11-23):** from RAM, with Majestic restarted and the IR pin set low by hand (as after a cold start), the daemon logged `waiting for night mode` and published a black-and-white infrared picture 3.7 s after Majestic's start, in which a person is clearly visible; before, the first picture of a wake-up in the dark was dark and in colour. After installing it, a real PIR wake-up in the dark gave an IR-lit picture with the person clearly visible (in colour with a violet cast: Majestic moves the filter and lights the LEDs before it switches the picture to grey).
+A wake-up starts Majestic in day mode; in the dark the first picture came before the IR LEDs were on, dark and in colour, even with the night settings of [night vision](night-vision.md#night-mode-right-after-a-wake-up). Stage 13 (`stage13-night-wait`) replaces `/etc/doorview/doorview-mqtt` with the build that reads `night_wait_ms` (0 to 8000, default 0 = off): before the picture it asks Majestic's `/metrics/night`, and while the light is not measured yet (`night_auto_gain_milli -1`) or Majestic is counting toward night (`night_auto_pending 1`) it waits, every 200 ms and at most that long; in night mode, in daylight or without these metrics it takes the picture at once. Needs stage 12; the old daemon is kept as `/etc/doorview/doorview-mqtt.before-night` and ignores the key. **Observed on one unit:** a real PIR wake-up in the dark gave an IR-lit picture with the person clearly visible, in colour with a violet cast, because Majestic moves the filter and lights the LEDs before it switches the picture to grey.
 
 ```sh
 tools/package.sh stage13-night-wait
@@ -354,7 +355,7 @@ The new driver is loaded at the next start, so the first sleep after the install
 
 ## Step 20 (optional). Stage 15: the early picture and the dark screen
 
-Stage 15 (`stage15-early-snapshot`) takes the PIR picture before Majestic starts and publishes it to the usual snapshot topic, and it keeps the LCD off until the button is pressed. It replaces `/etc/init.d/rcS` and `/etc/doorview/doorview-mqtt` and adds `first-snap`, `early-snap.sh` and `lcd-off-at-boot.sh` to `/etc/doorview/`. It needs stage 14, 120 KB free on the overlay and no configuration (the pictures need `motion=1` and `snapshot=1` as before). The old files are kept in `/etc/doorview/before-snapshot/`; `sh rollback.sh` in the package restores them. **Observed on the unit (2026-12-19):** a cold PIR wake-up in the dark put a sharp, grey picture in Home Assistant 8.55 s after the U-Boot banner ([details](log.md#a-usable-early-picture-at-night-2026-12-19)). A unit with an earlier build of this stage needs `rollback.sh` first.
+Stage 15 (`stage15-early-snapshot`) takes the PIR picture before Majestic starts and publishes it to the usual snapshot topic, and it keeps the LCD off until the button is pressed. It replaces `/etc/init.d/rcS` and `/etc/doorview/doorview-mqtt` and adds `first-snap`, `early-snap.sh` and `lcd-off-at-boot.sh` to `/etc/doorview/`. It needs stage 14, 120 KB free on the overlay and no configuration (the pictures need `motion=1` and `snapshot=1` as before). The old files are kept in `/etc/doorview/before-snapshot/`; `sh rollback.sh` in the package restores them. **Observed on one unit:** a cold PIR wake-up in the dark put a sharp, grey picture in Home Assistant 8.55 s after the U-Boot banner ([details](first-snap.md)). A unit with an earlier build of this stage needs `rollback.sh` first.
 
 ```sh
 tools/package.sh stage15-early-snapshot
@@ -365,7 +366,7 @@ cd /tmp/doorview-upload && sh install.sh .       # prints EARLY_SNAPSHOT_INSTALL
 
 ## Step 21 (optional). Stage 16: SSH without a UART cable
 
-Do this before the camera goes onto the door. Stage 16 (`stage16-ssh-on-demand`) replaces `/etc/init.d/rcS` and adds `/etc/doorview/ssh-on-demand.sh`: after a wake-up **from the network** (stage 14, for example Start in Home Assistant's live view) the camera runs its SSH server, with public keys only. A PIR or button wake-up does not start it. An open session keeps the camera awake; a few seconds after the last one ends it may sleep again, and idle sessions are closed after 15 minutes. Needs stage 15. `configure.sh` writes your key and a host key to `/etc/dropbear/`; `rollback.sh` puts the old boot script back and leaves those two files, which nothing uses then. Your firewall must let your computer reach the camera's port 22; keep port 80 closed. **Observed on the unit (2026-12-19):** login, refusals and a file transfer from another network work ([details](log.md#ssh-after-a-wake-up-from-the-network-2026-12-19)).
+Install this while the UART is still connected. Stage 16 (`stage16-ssh-on-demand`) replaces `/etc/init.d/rcS` and adds `/etc/doorview/ssh-on-demand.sh`: after a wake-up **from the network** (stage 14, for example Start in Home Assistant's live view) the camera runs its SSH server, with public keys only. A PIR or button wake-up does not start it. An open session keeps the camera awake; a few seconds after the last one ends it may sleep again, and idle sessions are closed after 15 minutes. Needs stage 15. `configure.sh` writes your key and a host key to `/etc/dropbear/`; `rollback.sh` puts the old boot script back and leaves those two files, which nothing uses then. Your firewall must let your computer reach the camera's port 22; keep port 80 closed. Login, refusals and a file transfer from another network work (observed).
 
 ```sh
 tools/package.sh stage16-ssh-on-demand
@@ -387,7 +388,7 @@ Compare the fingerprint the first time. More commands and file transfers (`ssh .
 
 ## Step 22 (optional). Stage 17: light and a faster preview after a press that wakes the camera
 
-Stage 17 (`stage17-button-light`) replaces `/etc/init.d/rcS`, `/etc/init.d/S96doorview-lcd` and three files in `/etc/doorview-lcd/` (`service`, `live-30.sh`, `vo-live-30`). After a press of the front button that wakes the camera the LCD lights up (black) about 4.7 s after the U-Boot banner, and the preview no longer waits for the Wi-Fi link; after any other wake-up the LCD stays dark. Needs stages 11, 15 and 16. How it works: [LCD and button](lcd-and-button.md#the-start-after-a-press-that-wakes-the-camera-stage-17). **Observed on the unit (2026-12-20):** the picture after one press, about 10 s after the banner ([details](log.md#light-and-preview-after-a-press-that-wakes-the-camera-2026-12-20)).
+Stage 17 (`stage17-button-light`) replaces `/etc/init.d/rcS`, `/etc/init.d/S96doorview-lcd` and three files in `/etc/doorview-lcd/` (`service`, `live-30.sh`, `vo-live-30`). After a press of the front button that wakes the camera the LCD lights up (black) about 4.7 s after the U-Boot banner, and the preview no longer waits for the Wi-Fi link; after any other wake-up the LCD stays dark. Needs stages 11, 15 and 16. How it works: [LCD and button](lcd-and-button.md#the-start-after-a-press-that-wakes-the-camera-stage-17). **Observed on one unit:** the picture about 10 s after the banner.
 
 ```sh
 tools/package.sh stage17-button-light
@@ -396,9 +397,9 @@ python3 tools/upload-archive.py build/packages/stage17-button-light.tar.gz "$DOO
 cd /tmp/doorview-upload && sh install.sh .       # prints BUTTON_LIGHT_INSTALLED
 ```
 
-## Step 23 (optional). Stage 18 experimental fast camera startup
+## Step 23 (optional). Stage 18: a faster first picture
 
-Requires the exact stage 17 files, GK7202V300 with GC2053, and the checked OpenIPC drivers. The stage changes only the overlay. Keep the existing kernel. The [RAM tests](log.md#early-video-and-direct-preview-2026-12-20) did not exercise a cold start or light the panel.
+Requires the exact stage 17 files, GK7202V300 with GC2053, and the checked OpenIPC drivers. The stage changes only the overlay. Keep the existing kernel. How it works: [the early picture](first-snap.md#stage-18) and [LCD and button](lcd-and-button.md#direct-preview-in-stage-18).
 
 ```sh
 tools/package.sh stage18-fast-camera
@@ -409,7 +410,7 @@ cd /tmp/doorview-upload && sh install.sh . --check
 
 Expect `FAST_CAMERA_READY` and at least 112 KiB free on the overlay. The check cannot prove the overlay supports hard links. The installer creates the backup links in `/etc/doorview/before-fast` before replacing any file.
 
-Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) before each write and obtain the owner's approval immediately before it. In the uploaded directory, `sh install.sh .` installs the package and `sh rollback.sh` restores stage 17. Wait for normal sleep. Test a cold PIR wake and a separate single press. Check the first picture, the backlight, the return of Majestic and normal sleep. The logs in `/tmp/doorview-early` and `/tmp/doorview-camera.log` disappear at power-off.
+Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) before each write. In the uploaded directory, `sh install.sh .` installs the package and `sh rollback.sh` restores stage 17. Wait for normal sleep. Test a cold PIR wake and a separate single press. Check the first picture, the backlight, the return of Majestic and normal sleep. The logs in `/tmp/doorview-early` and `/tmp/doorview-camera.log` disappear at power-off.
 
 On the UART, check `kept picture` in `/tmp/doorview-early/frames.log` for PIR or `VO_DISPLAYED`, `PANEL_ENABLED` and the restore status in `/tmp/doorview-early/capture.log` for the button. The first number on a picture line and the value after `VO_DISPLAYED` are seconds since Linux started. Add the measured gap between the U-Boot banner and Linux time zero for a cold timing. Confirm that the panel actually shows the scene.
 
@@ -424,7 +425,7 @@ python3 tools/upload-archive.py build/packages/stage19-wifi-recover.tar.gz "$DOO
 cd /tmp/doorview-upload && sh install.sh . --check
 ```
 
-Expect `WIFI_RECOVER_READY`. Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) and obtain the owner's approval before `sh install.sh .`; `sh rollback.sh` restores the old hook.
+Expect `WIFI_RECOVER_READY`. Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage), then run `sh install.sh .`; `sh rollback.sh` restores the old hook.
 
 ## Verification checklist
 

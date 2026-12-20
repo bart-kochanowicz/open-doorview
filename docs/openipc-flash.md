@@ -10,7 +10,7 @@ OpenIPC builds an image per SoC, flash size and release, and offers it through i
 
 - `https://openipc.org/cameras/vendors/goke/socs/gk7202v300/download_full_image?flash_size=8&flash_type=nor&fw_release=lite`
 
-The image prepared on 2026-11-17 for this project:
+The image used for this project:
 
 | Property | Value |
 |---|---|

@@ -52,9 +52,9 @@ Frames with header `0x0034`, `data[32] == 0x8a` carry application messages; `dat
 How to read PowerInfo:
 
 - `usb` is 1 with USB power and 0 without: confirmed by unplugging and replugging (the value changed within one burst each time).
-- After a reboot the first frames can be wrong: on 2026-11-20 the camera, connected to USB, reported `status=1, usb=0, capacity=100` for at least 3 minutes after one boot (earlier boots showed the USB state). The cause is unknown.
+- After a reboot the first frames can be wrong: a camera connected to USB reported `status=1, usb=0, capacity=100` for at least 3 minutes after one boot. The cause is unknown.
 - `status` was **1 on battery and 2 with USB**. Whether 2 means "charging" or "full" is not known.
-- `capacity` showed 99 for every observation, which was taken as percent; **no other value was ever seen**, so the scale is an assumption. A negative value is a "no fresh reading" marker in the factory firmware (the cached value is kept).
+- `capacity` is a percentage that follows the battery voltage (see [the battery scale](factory-firmware.md#battery-scale-from-the-coprocessor-log)). A negative value is a "no fresh reading" marker in the factory firmware (the cached value is kept).
 - The factory firmware also has a battery query (`0x92`) that was not tried.
 
 The driver prints these in the kernel log: `doorview_control: command=a5 length=8` for the button, and `doorview_power: command=a2 count=44 length=12 head=... payload=...` for power. The LCD service and the MQTT daemon read them from `/dev/kmsg`. **The exact text of the button line is parsed by the button listener**; do not change it.
@@ -63,13 +63,20 @@ The driver prints these in the kernel log: `doorview_control: command=a5 length=
 
 With the polling driver the link repeatedly went silent: the frame counter froze, the "FIFO empty" counter grew by about 100 per second, and the MCU's button messages stopped, so the button did nothing. Silence began at about 40 s, 490 s and 1,870 s after boot in separate runs, with no button press involved. The interrupt-driven driver ran 45 and 47 minutes without a stall (`FIFO empty=0`, `errors=0` in every sample) and four of four button tests worked. About 100 minutes of total observation is **all the evidence there is**: earlier stalls came at random times up to 31 minutes, so a rare failure cannot be excluded.
 
-## The data path stalls of 2026-11-22
+## Data path stalls
 
-**Observed on the unit** (UART sampler once a minute, 20:30 to 08:00, with the interrupt-driven driver and stage 3): the data path stopped three times, at about 00:39, 01:52 and 05:37, after 8 h, 63 min and 3.5 h of uptime. In each stall `rx_packets` of `dv0` froze (it normally gains 60 to 70 per minute), `FIFO empty` grew by about 9 per second, `errors` stayed 0, the UART kept answering, the broker dropped the camera for `exceeded timeout` about two minutes later, and the camera restarted by itself 9.5 to 10 minutes after the last good reading and came back with a working connection each time.
+**Observed with the interrupt-driven driver:** three stalls in one night of 11.5 hours without sleep, after 1 to 8 h of uptime, and single ones later. In each stall `rx_packets` of `dv0` freezes (it normally gains 60 to 70 per minute), `FIFO empty` grows by about 9 per second, `errors` stays 0 and the UART keeps answering. The broker drops the camera about two minutes later. The access point shows no disconnect, so the stall is above the radio link: the driver, the SDIO link or the coprocessor; **not established which**.
 
-**Observed in UniFi** (read-only, by the homelab agent): no disconnect, roam, AP event or channel change in any of the windows; the camera stayed associated from 16:36 the day before; its traffic fell to 11 to 20 % of normal with TX near zero. So the radio link was up and the stall is above it (the driver, the SDIO link or the MCU; **not established which**). UniFi does not keep deauth reason codes or signal history on this version.
+Only a restart recovers it. Majestic's hardware watchdog (`timeout: 300`) did so after about 10 minutes (assumed to be the cause of the restart); `wifi_reboot` in `mqtt.conf` does it sooner.
 
-**The restart is Majestic's hardware watchdog** (**observed:** `/dev/watchdog` is open in the Majestic process only; `watchdog.enabled` and `timeout: 300` are the defaults in its schema; **assumed:** that a wedged event loop during the stall is what stops the feeding, nothing recorded it). `wifi_reboot` in `mqtt.conf` restarts the camera sooner from the daemon, from the same evidence.
+## A start without the port handshake
+
+**Observed once:** the SDIO card and the heartbeat worked and ports 2 and 3 were confirmed, but the coprocessor never requested port 0. The network driver cannot start then, and without it the camera cannot sleep. Good starts have all three ports within 0.3 s of the driver start.
+
+- **Reloading the driver does not help:** the coprocessor opens no port again.
+- **Stopping the heartbeat does:** about 10 s after `syslink_bg` or the network driver is removed, the coprocessor restarts the SoC. The Wi-Fi request of the new start goes out about 14 s after the removal, and the wake-up reason is `poweron`.
+
+Stage 19 does this from `S41doorview-network`. It limits itself with U-Boot's start counter in RAM at `0x41f20000`, which Linux does not use (`/proc/iomem`): `0xB0010001` after a wake-up, one more after each restart, and 1 again after a sleep. From the third start on U-Boot prints `Bootlimit (2) exceeded` and uses `altbootcmd`, which started the normal system in the tests.
 
 ## Things that went wrong, so you can avoid them
 
