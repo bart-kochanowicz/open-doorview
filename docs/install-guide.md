@@ -413,6 +413,19 @@ Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) before each writ
 
 On the UART, check `kept picture` in `/tmp/doorview-early/frames.log` for PIR or `VO_DISPLAYED`, `PANEL_ENABLED` and the restore status in `/tmp/doorview-early/capture.log` for the button. The first number on a picture line and the value after `VO_DISPLAYED` are seconds since Linux started. Add the measured gap between the U-Boot banner and Linux time zero for a cold timing. Confirm that the panel actually shows the scene.
 
+## Step 24 (optional). Stage 19: restart when the Wi-Fi handshake fails
+
+Replaces only `S41doorview-network`. If the coprocessor has not opened its three ports within about 3 s, the script stops the heartbeat and the coprocessor restarts the camera after about 10 s. After a button press it first leaves 35 s for the preview. The first failure after a wake-up restarts at once. After that, or if U-Boot's start counter cannot be read, each restart waits five minutes. The picture of a failed wake-up is lost, because it exists only in RAM.
+
+```sh
+tools/package.sh stage19-wifi-recover
+python3 tools/upload-archive.py build/packages/stage19-wifi-recover.tar.gz "$DOORVIEW_PW"
+# On the camera, read-only
+cd /tmp/doorview-upload && sh install.sh . --check
+```
+
+Expect `WIFI_RECOVER_READY`. Repeat [step 5](#step-5-back-up-the-overlay-before-every-stage) and obtain the owner's approval before `sh install.sh .`; `sh rollback.sh` restores the old hook.
+
 ## Verification checklist
 
 - [ ] Console shows `U-Boot 2022.10` and `Linux version 4.9.37`.

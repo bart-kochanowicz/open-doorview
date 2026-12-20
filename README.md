@@ -38,7 +38,7 @@ What is **not** done or not known (battery life in sleep mode, battery scale, PI
 | Path | Contents |
 |---|---|
 | `docs/` | install guide, hardware notes, procedures, known limits, work log |
-| `firmware/stage1-wifi`, `stage2-lcd`, `stage3-mqtt`, `stage4-sleep`, `stage5-sleep-daemon`, `stage6-wake-timer`, `stage7-pir-motion`, `stage8-fast-boot`, `stage9-lean`, `stage10-early-daemon`, `stage11-wake-preview`, `stage12-pir-high`, `stage13-night-wait`, `stage14-remote-wake`, `stage15-early-snapshot`, `stage16-ssh-on-demand`, `stage17-button-light`, `stage18-fast-camera` | installable packages: installer, rollback, payload, tests ([overview](firmware/README.md)) |
+| `firmware/stage1-wifi`, `stage2-lcd`, `stage3-mqtt`, `stage4-sleep`, `stage5-sleep-daemon`, `stage6-wake-timer`, `stage7-pir-motion`, `stage8-fast-boot`, `stage9-lean`, `stage10-early-daemon`, `stage11-wake-preview`, `stage12-pir-high`, `stage13-night-wait`, `stage14-remote-wake`, `stage15-early-snapshot`, `stage16-ssh-on-demand`, `stage17-button-light`, `stage18-fast-camera`, `stage19-wifi-recover` | installable packages: installer, rollback, payload, tests ([overview](firmware/README.md)) |
 | `firmware/kernel/` | source of the SDIO/Wi-Fi kernel modules |
 | `firmware/userland/` | LCD and button programs, the MQTT daemon (split by topic in `mqtt/parts/`), the early capture program `first-snap` |
 | `tools/` | host-side helpers: UART upload and backup, Wi-Fi configuration, JFFS2 reader, build, formatting and packaging scripts |
