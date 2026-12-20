@@ -47,7 +47,7 @@ From stage 8 onward `rcS` controls the boot order. In stage 18 the camera and th
 | File | Behaviour |
 |---|---|
 | `S39doorview` | loads `syslink_poll.ko bit_us=12`, waits for the SDIO device, retries up to ten times, then loads `syslink_bg.ko` |
-| `S41doorview-network` (stage 2 version) | waits for the handshake, unloads `syslink_bg`, loads `syslink_net_irq.ko` (IRQ GPIO 36, 100 ms fallback poll) and falls back to the polling `syslink_net.ko`, then to the heartbeat driver; sets the MAC, MTU 700, the address and brings `dv0` up; queues the station connection from `station.hex`. Does nothing if the Wi-Fi configuration files are missing |
+| `S41doorview-network` (stage 2 version) | waits for the handshake, unloads `syslink_bg`, loads `syslink_net_irq.ko` (IRQ GPIO 36, 100 ms fallback poll) and falls back to the polling `syslink_net.ko`, then to the heartbeat driver; stage 19 waits 3 s instead of 10 s for the handshake and lets the coprocessor restart the camera if it fails; sets the MAC, MTU 700, the address and brings `dv0` up; queues the station connection from `station.hex`. Does nothing if the Wi-Fi configuration files are missing |
 | `S96doorview-lcd` | starts the listener after a delay (20 s by default, 1 s on a stage 18 PIR wake) or shows the Majestic preview on a button wake. A successful direct preview in stage 18 starts the listener itself. |
 | `S97doorview-mqtt` | starts `doorview-mqtt` only if `/etc/doorview/mqtt.conf` exists |
 

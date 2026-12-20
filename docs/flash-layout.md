@@ -47,7 +47,7 @@ The factory firmware is an RTOS, not Linux. Its build strings select GK7202V300;
 |---|---|---|
 | U-Boot | `0x0` to `0x40000` | U-Boot 2022.10 boot log |
 | U-Boot environment | `0x40000` to `0x50000` | OpenIPC layout |
-| Linux kernel (uImage) | `0x50000` to `0x230000` | "Found Kernel at 0x00050000", `Linux-4.9.37-gk7202v300`, 1,903,572 bytes; since 2026-12-20 the [experimental kernel](building.md#experimental-kernel), 1,944,044 bytes |
+| Linux kernel (uImage) | `0x50000` to `0x230000` | "Found Kernel at 0x00050000", `Linux-4.9.37-gk7202v300`, 1,903,572 bytes; with the [experimental kernel](building.md#experimental-kernel), 1,944,044 bytes |
 | SquashFS root file system | `0x230000` to `0x800000` | "Found RootFS at 0x00230000" |
 | Writable `rootfs_data` JFFS2 overlay | `0x750000` to `0x800000` (720,896 bytes) | `/dev/mtdblock5`, mounted at `/overlay` |
 

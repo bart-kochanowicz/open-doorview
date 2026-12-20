@@ -1,6 +1,6 @@
 # A faster first picture: `first-snap`
 
-**Observed on one unit (2026-12-19).** [Stage 15](install-guide.md) runs this program at a PIR wake-up, before Majestic, and the MQTT daemon publishes its picture. In the last cold wake-up the picture was taken about 6.65 s after the U-Boot banner and was in Home Assistant at 8.55 s, [sharp and evenly lit at night](log.md#a-usable-early-picture-at-night-2026-12-19), but the person had already walked past. A warm start takes 183 to 192 ms to the first 1080p JPEG.
+**Observed on one unit (2026-12-19).** [Stage 15](install-guide.md) runs this program at a PIR wake-up, before Majestic, and the MQTT daemon publishes its picture. In the last cold wake-up the picture was taken about 6.65 s after the U-Boot banner and was in Home Assistant at 8.55 s, [sharp and evenly lit at night](log.md#a-usable-early-picture-at-night-2026-12-19), but the person had already walked past. A warm start takes 183 to 192 ms to the first 1080p JPEG. [Stage 18](#stage-18) takes the picture at about 6.1 s, and at about 5.5 s with the [experimental kernel](building.md#experimental-kernel) (one wake each).
 
 ## The question
 

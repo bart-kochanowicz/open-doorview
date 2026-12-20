@@ -62,7 +62,7 @@ The server end runs next to the broker in the homelab (`doorview-wake`, TCP 7967
 ## What is still missing
 
 1. The battery cost, measured over days against the sleep without the keep-alive.
-2. More wake-ups from Home Assistant with the camera mounted at the door (one so far, on the bench), where the Wi-Fi signal is different.
+2. More wake-ups from Home Assistant, also with a weaker Wi-Fi signal (one so far).
 3. The two `poweron` wake-ups of 2026-11-24 that nobody caused (possibly the same failed SDIO setup after a wake-up).
 
 Every new coprocessor command needs a warning to the owner first; these five (`9a:04`, `05`, `07` with zeros, `2c`, `30`) were sent on 2026-11-24 with the owner's approval and silenced nothing.
