@@ -8,6 +8,7 @@ firmware/
   stage2-lcd/     interrupt-driven SDIO driver, S41 that prefers it, LCD + button service
   stage3-mqtt/    MQTT daemon, S97 hook, driver that also logs power frames, configure.sh for the broker
   stage18-fast-camera/   early video modules, direct LCD preview and PIR capture
+  stage19-wifi-recover/  restart after a start without the Wi-Fi handshake
   kernel/         source of every kernel module (one directory per module, built out of tree)
   userland/
     lcd/          vo-live-30.c and button-preview.c (what stage 2 installs)
@@ -25,6 +26,7 @@ firmware/
 | 3 `stage3-mqtt` | `/etc/init.d/S97doorview-mqtt`, `/etc/doorview/doorview-mqtt`; `configure.sh` adds `/etc/doorview/mqtt.conf` | `/etc/doorview/syslink_net_irq.ko` (the old one is kept as `syslink_net_irq.ko.previous`) | stage 2, exactly |
 | [4–17](../docs/install-guide.md#optional-stages) | Sleep, PIR, faster startup, remote wake, SSH and button preview | See each installer for the exact pins | In order |
 | 18 `stage18-fast-camera` | `/etc/doorview/fast-video.sh` | `first-snap`, `doorview-mqtt`, `early-snap.sh`, `live-30.sh`, `S39doorview` and `rcS` | Stage 17 and the checked board and drivers |
+| 19 `stage19-wifi-recover` | (the old hook is kept as `/etc/doorview/S41doorview-network.before-recover`) | `S41doorview-network` | Stage 18 |
 
 Not touched by any stage: the bootloader, its environment, the kernel, the factory identity and MAC (the MAC is only *read* from your backup and written to `/etc/doorview/mac`), and `/etc/majestic.yaml` (optional, by hand).
 
